@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ariya Game - LED Screen Side Scroller</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Matter.js Physics Engine -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/matter-js/0.19.0/matter.min.js"></script>
+    
+    <!-- Tweakpane for Debug Controls -->
+    <script src="https://cdn.jsdelivr.net/npm/tweakpane@3.1.10/dist/tweakpane.min.js"></script>
+    
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            width: 100vw;
+            height: 100vh;
+            overflow: hidden;
+            background: #000;
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+        }
+        
+        #gameContainer {
+            width: 100vw;
+            height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            position: relative;
+        }
+        
+        #gameCanvas {
+            display: block;
+            max-width: 100%;
+            max-height: 100%;
+            object-fit: contain;
+            background: #000;
+        }
+        
+        .ui-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            pointer-events: none;
+        }
+        
+        .ui-panel {
+            pointer-events: auto;
+            background: rgba(0, 0, 0, 0.85);
+            backdrop-filter: blur(10px);
+            border-radius: 20px;
+            padding: 60px;
+            color: white;
+            text-align: center;
+            max-width: 90%;
+        }
+        
+        .hidden {
+            display: none !important;
+        }
+        
+        .score-display {
+            position: absolute;
+            top: 40px;
+            right: 60px;
+            font-size: 48px;
+            font-weight: bold;
+            color: white;
+            text-shadow: 3px 3px 6px rgba(0, 0, 0, 0.8);
+            pointer-events: none;
+        }
+        
+        input:focus {
+            outline: none;
+            ring: 2px;
+            ring-color: #3b82f6;
+        }
+        
+        button:hover {
+            transform: scale(1.05);
+            transition: transform 0.2s;
+        }
+        
+        button:active {
+            transform: scale(0.95);
+        }
+        
+        #debugToggleHint {
+            position: absolute;
+            bottom: 20px;
+            left: 20px;
+            color: rgba(255, 255, 255, 0.5);
+            font-size: 14px;
+            pointer-events: none;
+        }
+    </style>
+</head>
+<body>
+    <div id="gameContainer">
+        <canvas id="gameCanvas" width="4640" height="1760"></canvas>
+        
+        <!-- Score Display (Gameplay) -->
+        <div id="scoreDisplay" class="score-display hidden">
+            Score: <span id="scoreValue">0</span>
+        </div>
+        
+        <!-- Opening Screen -->
+        <div id="openingScreen" class="ui-overlay">
+            <div class="ui-panel" style="max-width: 1200px;">
+                <h1 class="text-8xl font-bold mb-8 bg-gradient-to-r from-yellow-400 to-orange-500 bg-clip-text text-transparent">
+                    ARIYA GAME
+                </h1>
+                <p class="text-3xl mb-12 text-gray-300">Side-Scroller Adventure</p>
+                
+                <!-- Leaderboard -->
+                <div class="mb-12">
+                    <h2 class="text-5xl font-bold mb-6 text-yellow-400">🏆 TOP 10 🏆</h2>
+                    <div id="leaderboardList" class="text-2xl space-y-2">
+                        <!-- Populated by JS -->
+                    </div>
+                </div>
+                
+                <p class="text-4xl animate-pulse text-yellow-300 font-semibold">
+                    PRESS ANY KEY OR CLICK TO START
+                </p>
+            </div>
+        </div>
+        
+        <!-- Game Over Screen - Not in Top 10 -->
+        <div id="gameOverScreenFail" class="ui-overlay hidden">
+            <div class="ui-panel" style="max-width: 1000px; background: rgba(255, 255, 255, 0.95); color: #000;">
+                <h2 class="text-6xl font-bold mb-6" style="color: #000;">your score is <span id="failScore" class="text-yellow-600">0</span></h2>
+                <p class="text-3xl mb-10" style="color: #333;">try again to get to the leaderboard</p>
+                
+                <button 
+                    id="restartButtonFail"
+                    class="px-12 py-6 text-4xl font-bold bg-gradient-to-r from-blue-500 to-purple-600 rounded-xl hover:from-blue-600 hover:to-purple-700 cursor-pointer text-white"
+                >
+                    TRY AGAIN
+                </button>
+            </div>
+        </div>
+        
+        <!-- Game Over Screen - Top 10! -->
+        <div id="gameOverScreenSuccess" class="ui-overlay hidden">
+            <div class="ui-panel" style="max-width: 1000px; background: rgba(255, 255, 255, 0.95); color: #000;">
+                <h2 class="text-6xl font-bold mb-4" style="color: #000;">AMAZING!!!</h2>
+                <p class="text-5xl mb-6" style="color: #000;">your score is <span id="successScore" class="text-yellow-600 font-bold">0</span></p>
+                <p class="text-3xl mb-6" style="color: #333;">type your name to the leaderboard</p>
+                
+                <input 
+                    type="text" 
+                    id="playerNameInput" 
+                    maxlength="20"
+                    placeholder=""
+                    class="px-6 py-4 text-3xl rounded-lg bg-white text-black border-2 border-gray-800 text-center mb-8 w-full"
+                    style="max-width: 400px;"
+                />
+                
+                <button 
+                    id="restartButtonSuccess"
+                    class="px-12 py-6 text-4xl font-bold bg-gradient-to-r from-blue-500 to-purple-600 rounded-xl hover:from-blue-600 hover:to-purple-700 cursor-pointer text-white"
+                >
+                    CONTINUE
+                </button>
+            </div>
+        </div>
+        
+        <div id="debugToggleHint">Press 'D' to toggle debug panel</div>
+    </div>
+    
+    <script src="game.js"></script>
+</body>
+</html>
