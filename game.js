@@ -1,6 +1,9 @@
 // ==========================================
 // ARIYA GAME - LED Screen Side-Scroller
+// VERSION: 2.1 - BUILD 2026-02-04-1820
 // ==========================================
+
+console.log('%c🎮 LOADING: Ariya Game v2.1 🎮', 'color: #00ff00; font-size: 20px; font-weight: bold');
 
 // Game Configuration & Assets
 const CONFIG = {
@@ -35,8 +38,11 @@ const CONFIG = {
 // Game State Machine
 const GAME_STATES = {
     OPENING: 'opening',
+    SETUP: 'setup',
+    COUNTDOWN: 'countdown',
     PLAYING: 'playing',
-    GAME_OVER: 'gameover'
+    GAME_OVER: 'gameover',
+    DESIGN_MODE: 'design_mode'
 };
 
 // Main Game Class
@@ -45,6 +51,7 @@ class Game {
         this.canvas = document.getElementById('gameCanvas');
         this.ctx = this.canvas.getContext('2d');
         this.state = GAME_STATES.OPENING;
+        this.previousGameState = null;
         
         // Load background images (non-blocking)
         this.bgOpeningScreen = new Image();
@@ -127,33 +134,42 @@ class Game {
         };
         
         this.browserTextures.empty.onload = () => console.log('Empty browser loaded');
-        this.browserTextures.empty.src = 'assets/Aria Game - Websites/Empty Browser.png';
+        this.browserTextures.empty.src = 'assets/Aria Game - Websites (2)/Empty Browser.png';
         
-        // Load filled browser variations
-        for (let i = 1; i <= 5; i++) {
+        // Load filled browser variations (no shadows version)
+        for (let i = 1; i <= 6; i++) {
             const img = new Image();
-            img.onload = () => console.log(`Browser-${i} loaded`);
-            img.src = `assets/Aria Game - Websites/Browser-${i}.png`;
+            img.onload = () => console.log(`Browser_${i} loaded`);
+            img.src = `assets/Aria Game - Websites (2)/Browser_${i}.png`;
             this.browserTextures.filled.push(img);
         }
         
-        // Load main browser as well
-        const browserMain = new Image();
-        browserMain.onload = () => console.log('Browser (main) loaded');
-        browserMain.src = 'assets/Aria Game - Websites/Browser.png';
-        this.browserTextures.filled.push(browserMain);
+        // Load point popup textures
+        this.pointPopupTextures = {
+            balloon: new Image(),
+            browser: new Image()
+        };
+        this.pointPopupTextures.balloon.onload = () => console.log('20 points texture loaded');
+        this.pointPopupTextures.balloon.src = 'assets/20_Points.png';
+        this.pointPopupTextures.browser.onload = () => console.log('100 points texture loaded');
+        this.pointPopupTextures.browser.src = 'assets/100_Points.png';
+        
+        // Active point popups
+        this.pointPopups = [];
         
         // Game parameters (tweakable)
         this.params = {
             gameSpeed: 6,
-            gravity: 0.6,
+            gravity: 0.4,
             jumpForce: -12,
             obstacleFrequency: 0.008,
             obstacleDistance: 1200,
             obstacleWidth: 80,
-            obstacleOffset: 200,
+            poleCollisionSize: 0.85,
+            poleWidthScale: 1.0,
+            obstacleOffset: 800,
             browserFrequency: 0.008,
-            browserSize: 400,
+            browserSize: 500,
             balloonFrequency: 0.02,
             balloonSize: 80,
             balloonWindX: -0.05,
@@ -163,9 +179,12 @@ class Game {
             balloonFriction: 0.05,
             balloonAirResistance: 0.02,
             showPhysicsDebug: false,
+            showBrowserCollision: false,
+            showPoleCollision: true, // Show pole collision boxes
+            browserCollisionSize: 0.95,
             distanceScoreRate: 0.1,
             playerSize: 60,
-            playerXPosition: 800,
+            playerXPosition: 1200,
             coinSize: 25,
             cloudsParallaxSpeed: 0.3,
             landscapeParallaxSpeed: 0.75,
@@ -175,7 +194,26 @@ class Game {
             trailEndOpacity: 0,
             trailStartColor: { r: 0, g: 0, b: 0 },
             trailMiddleColor: { r: 255, g: 100, b: 0 },
-            trailEndColor: { r: 100, g: 100, b: 255 }
+            trailEndColor: { r: 100, g: 100, b: 255 },
+            // UI Debug
+            showReferenceImage: false,
+            referenceOpacity: 0.5,
+            leaderboardScale: 2.0,
+            leaderboardDistance: 650,
+            leaderboardBoxHeight: 95,
+            leaderboardBoxGap: 13,
+            leaderboardCornerRadius: 14,
+            leaderboardBadgeRadius: 6,
+            leaderboardFontSize: 22.1,
+            subtitleFontSize: 57.14,
+            actionBarScale: 0.9,
+            actionBarYPosition: 120,
+            showGrid: false,
+            
+            // Score box parameters
+            scoreBoxX: 20,
+            scoreBoxY: 150,
+            scoreBoxScale: 1.0
         };
         
         // Game state
@@ -185,6 +223,11 @@ class Game {
         this.scrollOffset = 0;
         this.cloudsParallaxOffset = 0;
         this.landscapeParallaxOffset = 0;
+        
+        // Countdown timer
+        this.countdownValue = 3; // Start from 3
+        this.countdownFrame = 0;
+        this.countdownFramesPerNumber = 60; // 1 second at 60fps
         
         // Player
         this.player = {
@@ -216,9 +259,70 @@ class Game {
         this.loadLeaderboard();
         this.renderLeaderboard();
         
+        // Setup UI scaling
+        this.updateUIScale();
+        this.updateLeaderboardStyle();
+        this.updateScoreBoxStyle();
+        window.addEventListener('resize', () => this.updateUIScale());
+        
         // Start game loop
         this.lastTime = performance.now();
         this.gameLoop();
+    }
+    
+    updateUIScale() {
+        // Calculate how much the canvas is scaled in the viewport
+        const canvasRect = this.canvas.getBoundingClientRect();
+        const scaleX = canvasRect.width / this.canvas.width;
+        const scaleY = canvasRect.height / this.canvas.height;
+        const scale = Math.min(scaleX, scaleY);
+        
+        // Apply scale to UI overlays
+        document.documentElement.style.setProperty('--ui-scale', scale);
+    }
+    
+    updateLeaderboardStyle() {
+        // Update leaderboard columns scale and gap
+        document.documentElement.style.setProperty('--leaderboard-scale', this.params.leaderboardScale);
+        document.documentElement.style.setProperty('--leaderboard-gap', this.params.leaderboardDistance + 'px');
+        document.documentElement.style.setProperty('--leaderboard-box-height', this.params.leaderboardBoxHeight + 'px');
+        document.documentElement.style.setProperty('--leaderboard-box-gap', this.params.leaderboardBoxGap + 'px');
+        document.documentElement.style.setProperty('--leaderboard-corner-radius', this.params.leaderboardCornerRadius + 'px');
+        document.documentElement.style.setProperty('--leaderboard-badge-radius', this.params.leaderboardBadgeRadius + 'px');
+        document.documentElement.style.setProperty('--leaderboard-font-size', this.params.leaderboardFontSize + 'px');
+        document.documentElement.style.setProperty('--subtitle-font-size', this.params.subtitleFontSize + 'px');
+        document.documentElement.style.setProperty('--action-bar-scale', this.params.actionBarScale);
+        document.documentElement.style.setProperty('--action-bar-y-position', this.params.actionBarYPosition + 'px');
+        
+        // Update reference overlay visibility and opacity
+        const refOverlay = document.getElementById('referenceOverlay');
+        const refOverlayImg = document.getElementById('referenceOverlayImg');
+        if (refOverlay && refOverlayImg) {
+            // Switch reference image based on game state
+            if (this.state === GAME_STATES.PLAYING || this.state === GAME_STATES.COUNTDOWN || 
+                this.state === GAME_STATES.DESIGN_MODE ||
+                (this.state === GAME_STATES.SETUP && this.previousGameState === GAME_STATES.PLAYING)) {
+                // Use gameplay reference
+                refOverlayImg.src = 'assets/reference_2.png';
+            } else {
+                // Use opening screen reference
+                refOverlayImg.src = 'assets/reference.png';
+            }
+            
+            if (this.params.showReferenceImage) {
+                refOverlay.classList.add('visible');
+                refOverlay.style.opacity = this.params.referenceOpacity;
+            } else {
+                refOverlay.classList.remove('visible');
+            }
+        }
+    }
+    
+    updateScoreBoxStyle() {
+        // Update score box position and scale
+        document.documentElement.style.setProperty('--score-box-x', this.params.scoreBoxX + 'px');
+        document.documentElement.style.setProperty('--score-box-y', this.params.scoreBoxY + 'px');
+        document.documentElement.style.setProperty('--score-box-scale', this.params.scoreBoxScale);
     }
     
     initPhysics() {
@@ -227,6 +331,20 @@ class Game {
             gravity: { x: 0, y: 0 } // We'll handle gravity manually for balloons
         });
         this.world = this.engine.world;
+        
+        // Add collision event listener for balloon rotation on impact
+        Matter.Events.on(this.engine, 'collisionStart', (event) => {
+            event.pairs.forEach((pair) => {
+                // Check if either body is a balloon
+                const balloonBody = this.balloons.find(b => b.body === pair.bodyA || b.body === pair.bodyB);
+                if (balloonBody) {
+                    // Apply spin based on collision impact
+                    const impactForce = pair.collision.depth;
+                    const spinStrength = (Math.random() - 0.5) * impactForce * 0.1;
+                    Matter.Body.setAngularVelocity(balloonBody.body, balloonBody.body.angularVelocity + spinStrength);
+                }
+            });
+        });
         
         // Create boundaries (invisible walls)
         const wallOptions = { isStatic: true, render: { visible: false } };
@@ -240,8 +358,40 @@ class Game {
     setupInput() {
         // Keyboard controls
         document.addEventListener('keydown', (e) => {
+            // Setup mode toggle (S key) - works in opening or design mode states
+            if (e.code === 'KeyS' && (this.state === GAME_STATES.OPENING || this.state === GAME_STATES.SETUP || this.state === GAME_STATES.PLAYING || this.state === GAME_STATES.DESIGN_MODE)) {
+                if (this.state === GAME_STATES.OPENING) {
+                    this.state = GAME_STATES.SETUP;
+                    console.log('🔧 SETUP MODE activated (Opening) - Press S to exit, D for debug panel');
+                } else if (this.state === GAME_STATES.PLAYING) {
+                    this.state = GAME_STATES.DESIGN_MODE;
+                    this.previousGameState = GAME_STATES.PLAYING;
+                    console.log('🎨 DESIGN MODE activated - All game elements visible for adjustment. Press S to exit, D for debug panel');
+                } else if (this.state === GAME_STATES.DESIGN_MODE) {
+                    this.state = GAME_STATES.PLAYING;
+                    this.previousGameState = null;
+                    console.log('✓ Returned to PLAYING state');
+                } else {
+                    this.state = GAME_STATES.OPENING;
+                    console.log('✓ Returned to OPENING screen');
+                }
+                // Update reference image when switching states
+                this.updateLeaderboardStyle();
+                return;
+            }
+            
+            // Debug panel toggle (D key)
+            if (e.code === 'KeyD') {
+                this.toggleDebugPanel();
+                return;
+            }
+            
+            // Game state handlers
             if (this.state === GAME_STATES.OPENING) {
                 this.startGame();
+            } else if (this.state === GAME_STATES.SETUP) {
+                // In setup mode, don't start the game
+                // Only S and D keys work here
             } else if (this.state === GAME_STATES.PLAYING) {
                 if (e.code === 'Space') {
                     e.preventDefault();
@@ -250,17 +400,14 @@ class Game {
             } else if (this.state === GAME_STATES.GAME_OVER) {
                 // Handled by button
             }
-            
-            // Debug toggle
-            if (e.code === 'KeyD') {
-                this.toggleDebugPanel();
-            }
         });
         
         // Mouse/Touch controls
         this.canvas.addEventListener('click', () => {
             if (this.state === GAME_STATES.OPENING) {
                 this.startGame();
+            } else if (this.state === GAME_STATES.SETUP) {
+                // In setup mode, clicking doesn't start the game
             } else if (this.state === GAME_STATES.PLAYING) {
                 this.jump();
             }
@@ -302,8 +449,10 @@ class Game {
         folder2.addInput(this.params, 'obstacleDistance', { min: 400, max: 2500, step: 50, label: 'Obstacle Distance' });
         folder2.addInput(this.params, 'obstacleWidth', { min: 20, max: 300, step: 5, label: 'Obstacle Scale' });
         folder2.addInput(this.params, 'obstacleOffset', { min: 0, max: 800, step: 10, label: 'Criss-Cross Offset' });
+        folder2.addInput(this.params, 'poleCollisionSize', { min: 0.3, max: 1.0, step: 0.05, label: 'Pole Collision Size' });
+        folder2.addInput(this.params, 'poleWidthScale', { min: 0.5, max: 2.0, step: 0.05, label: 'Pole Width Scale' });
         folder2.addInput(this.params, 'browserFrequency', { min: 0.001, max: 0.15, step: 0.001, label: 'Browser Rate' });
-        folder2.addInput(this.params, 'browserSize', { min: 50, max: 400, step: 10, label: 'Browser Size/Scale' });
+        folder2.addInput(this.params, 'browserSize', { min: 50, max: 600, step: 10, label: 'Browser Size/Scale' });
         folder2.addInput(this.params, 'balloonFrequency', { min: 0.0005, max: 0.01, step: 0.0005, label: 'Balloon Rate' });
         folder2.addInput(this.params, 'balloonSize', { min: 30, max: 150, step: 5, label: 'Balloon Size' });
         
@@ -315,6 +464,9 @@ class Game {
         folder3.addInput(this.params, 'balloonFriction', { min: 0, max: 0.2, step: 0.01, label: 'Friction' });
         folder3.addInput(this.params, 'balloonAirResistance', { min: 0, max: 0.1, step: 0.005, label: 'Air Resistance' });
         folder3.addInput(this.params, 'showPhysicsDebug', { label: 'Show Physics Bodies' });
+        folder3.addInput(this.params, 'showBrowserCollision', { label: 'Show Browser Collision' });
+        folder3.addInput(this.params, 'browserCollisionSize', { min: 0.3, max: 1.0, step: 0.05, label: 'Browser Collision Size' });
+        folder3.addInput(this.params, 'showPoleCollision', { label: 'Show Pole Collision' });
         folder3.addInput(this.params, 'distanceScoreRate', { min: 0, max: 1, step: 0.01, label: 'Distance Score Rate' });
         
         const folder4 = this.pane.addFolder({ title: 'Character' });
@@ -335,6 +487,27 @@ class Game {
         folder5.addInput(this.params, 'trailMiddleColor', { label: 'Middle Color' });
         folder5.addInput(this.params, 'trailEndColor', { label: 'End Color' });
         
+        const folder7 = this.pane.addFolder({ title: 'UI Debug' });
+        folder7.addInput(this.params, 'showReferenceImage', { label: 'Show Reference Image' }).on('change', () => this.updateLeaderboardStyle());
+        folder7.addInput(this.params, 'referenceOpacity', { min: 0, max: 1, step: 0.05, label: 'Reference Opacity' }).on('change', () => this.updateLeaderboardStyle());
+        folder7.addInput(this.params, 'leaderboardScale', { min: 0.5, max: 2.0, step: 0.05, label: 'Leaderboard Scale' }).on('change', () => this.updateLeaderboardStyle());
+        folder7.addInput(this.params, 'leaderboardDistance', { min: 0, max: 1500, step: 10, label: 'Leaderboard Distance' }).on('change', () => this.updateLeaderboardStyle());
+        folder7.addInput(this.params, 'leaderboardBoxHeight', { min: 40, max: 150, step: 5, label: 'Box Height' }).on('change', () => this.updateLeaderboardStyle());
+        folder7.addInput(this.params, 'leaderboardBoxGap', { min: 0, max: 50, step: 1, label: 'Box Gap (Vertical)' }).on('change', () => this.updateLeaderboardStyle());
+        folder7.addInput(this.params, 'leaderboardCornerRadius', { min: 0, max: 50, step: 2, label: 'Box Corner Radius' }).on('change', () => this.updateLeaderboardStyle());
+        folder7.addInput(this.params, 'leaderboardBadgeRadius', { min: 0, max: 30, step: 1, label: 'Badge Corner Radius' }).on('change', () => this.updateLeaderboardStyle());
+        folder7.addInput(this.params, 'leaderboardFontSize', { min: 20, max: 80, step: 0.5, label: 'Leaderboard Font Size' }).on('change', () => this.updateLeaderboardStyle());
+        folder7.addInput(this.params, 'subtitleFontSize', { min: 30, max: 100, step: 0.5, label: 'Subtitle Font Size' }).on('change', () => this.updateLeaderboardStyle());
+        folder7.addInput(this.params, 'actionBarScale', { min: 0.5, max: 3.0, step: 0.1, label: 'Action Bar Scale' }).on('change', () => this.updateLeaderboardStyle());
+        folder7.addInput(this.params, 'actionBarYPosition', { min: -500, max: 500, step: 10, label: 'Action Bar Y Position' }).on('change', () => this.updateLeaderboardStyle());
+        folder7.addInput(this.params, 'showGrid', { label: 'Show Grid' });
+        
+        // Score Box Debug (Gameplay)
+        const folder8 = this.pane.addFolder({ title: 'Score Box Debug', expanded: false });
+        folder8.addInput(this.params, 'scoreBoxX', { min: 0, max: 500, step: 5, label: 'Score Box X' }).on('change', () => this.updateScoreBoxStyle());
+        folder8.addInput(this.params, 'scoreBoxY', { min: 0, max: 500, step: 5, label: 'Score Box Y' }).on('change', () => this.updateScoreBoxStyle());
+        folder8.addInput(this.params, 'scoreBoxScale', { min: 0.5, max: 2.0, step: 0.1, label: 'Score Box Scale' }).on('change', () => this.updateScoreBoxStyle());
+        
         this.pane.addButton({ title: 'Reset to Defaults' }).on('click', () => {
             this.resetParams();
         });
@@ -346,12 +519,12 @@ class Game {
     
     resetParams() {
         this.params.gameSpeed = 6;
-        this.params.gravity = 0.6;
+        this.params.gravity = 0.4;
         this.params.jumpForce = -12;
         this.params.obstacleFrequency = 0.008;
         this.params.obstacleDistance = 1200;
         this.params.obstacleWidth = 80;
-        this.params.obstacleOffset = 200;
+        this.params.obstacleOffset = 800;
         this.params.browserFrequency = 0.008;
         this.params.browserSize = 400;
         this.params.balloonFrequency = 0.02;
@@ -365,7 +538,7 @@ class Game {
         this.params.showPhysicsDebug = false;
         this.params.distanceScoreRate = 0.1;
         this.params.playerSize = 60;
-        this.params.playerXPosition = 800;
+        this.params.playerXPosition = 1200;
         this.params.coinSize = 25;
         this.params.cloudsParallaxSpeed = 0.3;
         this.params.landscapeParallaxSpeed = 0.75;
@@ -390,24 +563,34 @@ class Game {
     }
     
     renderLeaderboard() {
-        const list = document.getElementById('leaderboardList');
-        list.innerHTML = '';
+        const leftList = document.getElementById('leaderboardLeft');
+        const rightList = document.getElementById('leaderboardRight');
+        
+        if (!leftList || !rightList) return;
+        
+        leftList.innerHTML = '';
+        rightList.innerHTML = '';
         
         if (this.leaderboard.length === 0) {
-            list.innerHTML = '<p class="text-gray-500">No scores yet. Be the first!</p>';
+            leftList.innerHTML = '<p style="color: #666; text-align: center;">No scores yet.<br>Be the first!</p>';
             return;
         }
         
         this.leaderboard.slice(0, 10).forEach((entry, index) => {
             const div = document.createElement('div');
-            div.className = 'flex justify-between items-center px-8 py-2';
+            div.className = 'leaderboard-entry';
             div.innerHTML = `
-                <span class="font-bold ${index < 3 ? 'text-yellow-400' : 'text-white'}">
-                    ${index + 1}. ${entry.name}
-                </span>
-                <span class="text-yellow-400">${entry.score}</span>
+                <div class="leaderboard-badge">${String(index + 1).padStart(2, '0')}</div>
+                <div class="leaderboard-name">${entry.name}</div>
+                <div class="leaderboard-score"><span class="leaderboard-score-text">${entry.score}</span></div>
             `;
-            list.appendChild(div);
+            
+            // Add to left column (01-05) or right column (06-10)
+            if (index < 5) {
+                leftList.appendChild(div);
+            } else {
+                rightList.appendChild(div);
+            }
         });
     }
     
@@ -432,13 +615,20 @@ class Game {
     
     // Game State Management
     startGame() {
-        this.state = GAME_STATES.PLAYING;
+        this.state = GAME_STATES.COUNTDOWN;
         
         // Hide opening screen
         document.getElementById('openingScreen').classList.add('hidden');
         
         // Show score display
         document.getElementById('scoreDisplay').classList.remove('hidden');
+        
+        // Update reference image for gameplay
+        this.updateLeaderboardStyle();
+        
+        // Reset countdown
+        this.countdownValue = 3;
+        this.countdownFrame = 0;
         
         // Reset game state
         this.score = 0;
@@ -503,6 +693,9 @@ class Game {
         document.getElementById('openingScreen').classList.remove('hidden');
         
         this.state = GAME_STATES.OPENING;
+        
+        // Update reference image back to opening screen
+        this.updateLeaderboardStyle();
     }
     
     // Player Controls
@@ -512,108 +705,188 @@ class Game {
     
     // Spawning Logic
     spawnObstacle() {
-        const minGap = 400;
-        const maxGap = 600;
-        const gap = minGap + Math.random() * (maxGap - minGap);
-        const gapPosition = 200 + Math.random() * (this.canvas.height - 400);
-        
-        // Check if enough distance from last obstacle
-        if (this.obstacles.length > 0) {
-            const lastObstacle = this.obstacles[this.obstacles.length - 1];
-            if (this.canvas.width - lastObstacle.x < this.params.obstacleDistance) {
-                return; // Too close, don't spawn yet
+        try {
+            const minGap = 400;
+            const maxGap = 600;
+            const gap = minGap + Math.random() * (maxGap - minGap);
+            const gapPosition = 200 + Math.random() * (this.canvas.height - 400);
+            
+            // Check if enough distance from last obstacle
+            if (this.obstacles.length > 0) {
+                const lastObstacle = this.obstacles[this.obstacles.length - 1];
+                if (this.canvas.width - lastObstacle.x < this.params.obstacleDistance) {
+                    return; // Too close, don't spawn yet
+                }
             }
+            
+            // Safety check: ensure pole textures are loaded
+            if (!this.obstaclePoles || !this.obstaclePoles.top || !this.obstaclePoles.bottom || 
+                this.obstaclePoles.top.length === 0 || this.obstaclePoles.bottom.length === 0) {
+                console.warn('Pole textures not loaded yet, skipping spawn');
+                return;
+            }
+            
+            // Calculate unit size (screen height divided by 6)
+            const unitSize = this.canvas.height / 6;
+            
+            // SIMPLIFIED SYSTEM: Just randomly pick pole types!
+            // No gap calculation needed - each pole type has a fixed size
+            // The gap forms naturally between the randomly chosen top and bottom poles
+            const topPoleIndex = Math.floor(Math.random() * 4); // 0-3 (Pole 1-4)
+            const bottomPoleIndex = Math.floor(Math.random() * 4); // 0-3 (Pole 1-4)
+            
+            // Get pole images
+            const topImage = this.obstaclePoles.top[topPoleIndex];
+            const bottomImage = this.obstaclePoles.bottom[bottomPoleIndex];
+            
+            // Safety check: ensure images exist
+            if (!topImage || !bottomImage) {
+                console.warn('Pole images not found at indices:', topPoleIndex, bottomPoleIndex);
+                return;
+            }
+            
+            // Safety check: ensure images are loaded and have valid dimensions
+            const topImageLoaded = topImage.complete && topImage.naturalWidth > 0 && topImage.naturalHeight > 0;
+            const bottomImageLoaded = bottomImage.complete && bottomImage.naturalWidth > 0 && bottomImage.naturalHeight > 0;
+            
+            // UNIFIED SCALE FACTOR SYSTEM:
+            // ALL poles in the game use the EXACT SAME scale factor
+            // Each pole image is simply scaled uniformly by this factor
+            // The pole's natural dimensions determine its size, not calculated values
+            
+            // Get natural dimensions with fallbacks
+            const topNaturalWidth = topImageLoaded ? topImage.naturalWidth : 200;
+            const topNaturalHeight = topImageLoaded ? topImage.naturalHeight : 300;
+            const bottomNaturalWidth = bottomImageLoaded ? bottomImage.naturalWidth : 200;
+            const bottomNaturalHeight = bottomImageLoaded ? bottomImage.naturalHeight : 300;
+            
+            // THE KEY: Use a single universal scale factor for ALL poles
+            // This is simply the poleWidthScale parameter - no per-pole calculations
+            const universalScale = this.params.poleWidthScale;
+            
+            // Apply the SAME scale to all poles - maintains their natural proportions
+            let topWidth = topNaturalWidth * universalScale;
+            let topRenderHeight = topNaturalHeight * universalScale;
+            let bottomWidth = bottomNaturalWidth * universalScale;
+            let bottomRenderHeight = bottomNaturalHeight * universalScale;
+            
+            // Safety check: ensure dimensions are valid
+            if (!topWidth || isNaN(topWidth) || topWidth <= 0 || topWidth > 3000) {
+                topWidth = this.params.obstacleWidth;
+                topRenderHeight = (topPoleIndex + 1) * unitSize;
+            }
+            if (!bottomWidth || isNaN(bottomWidth) || bottomWidth <= 0 || bottomWidth > 3000) {
+                bottomWidth = this.params.obstacleWidth;
+                bottomRenderHeight = (bottomPoleIndex + 1) * unitSize;
+            }
+        
+            // Calculate Y positions
+            // Top pole: starts at y=0, hangs down with FIXED height
+            // Bottom pole: positioned so it reaches up from the bottom with FIXED height
+            const topY = 0;
+            const bottomY = this.canvas.height - bottomRenderHeight;
+            
+            // Create physics bodies for balloon collision using FIXED heights
+            const topBody = Matter.Bodies.rectangle(
+                this.canvas.width + topWidth / 2,
+                topRenderHeight / 2,
+                topWidth,
+                topRenderHeight,
+                { 
+                    isStatic: true,
+                    restitution: 0.8, // Bouncy for balloon collisions
+                    friction: 0.1,
+                    collisionFilter: {
+                        category: 0x0001, // Obstacle category
+                        mask: 0xFFFF // Collides with everything
+                    }
+                }
+            );
+            
+            const bottomBody = Matter.Bodies.rectangle(
+                this.canvas.width + this.params.obstacleOffset + bottomWidth / 2,
+                bottomY + bottomRenderHeight / 2,
+                bottomWidth,
+                bottomRenderHeight,
+                { 
+                    isStatic: true,
+                    restitution: 0.8, // Bouncy for balloon collisions
+                    friction: 0.1,
+                    collisionFilter: {
+                        category: 0x0001, // Obstacle category
+                        mask: 0xFFFF // Collides with everything
+                    }
+                }
+            );
+            
+            Matter.World.add(this.world, [topBody, bottomBody]);
+            
+            // Top obstacle - using FIXED render height
+            const topObstacle = {
+                x: this.canvas.width,
+                y: topY,
+                width: topWidth,
+                height: topRenderHeight,
+                renderHeight: topRenderHeight,
+                passed: false,
+                type: 'top',
+                imageIndex: topPoleIndex,
+                offsetX: 0,
+                physicsBody: topBody
+            };
+            
+            // Bottom obstacle (offset horizontally for criss-cross pattern) - using FIXED render height
+            const bottomObstacle = {
+                x: this.canvas.width + this.params.obstacleOffset,
+                y: bottomY,
+                width: bottomWidth,
+                height: bottomRenderHeight,
+                renderHeight: bottomRenderHeight,
+                passed: false,
+                type: 'bottom',
+                imageIndex: bottomPoleIndex,
+                offsetX: this.params.obstacleOffset,
+                physicsBody: bottomBody
+            };
+        
+            this.obstacles.push(topObstacle, bottomObstacle);
+            
+            console.log('%c✓ OBSTACLE SPAWNED', 'color: #00ff00; font-weight: bold', 
+                `Pole${topPoleIndex + 1}(top): ${Math.round(topWidth)}×${Math.round(topRenderHeight)}`, 
+                `Pole${bottomPoleIndex + 1}(bot): ${Math.round(bottomWidth)}×${Math.round(bottomRenderHeight)}`);
+        } catch (error) {
+            console.error('%c❌ ERROR in spawnObstacle:', 'color: #ff0000; font-weight: bold', error);
+            // Don't throw - just skip this spawn
         }
-        
-        // Calculate unit size (screen height divided by 6)
-        const unitSize = this.canvas.height / 6;
-        
-        // Calculate heights
-        const topHeight = gapPosition - gap / 2;
-        const bottomHeight = this.canvas.height - (gapPosition + gap / 2);
-        
-        // Determine which pole to use based on height (in units)
-        // Pole 1 = 1 unit, Pole 2 = 2 units, Pole 3 = 3 units, Pole 4 = 4 units
-        const topUnits = topHeight / unitSize;
-        const bottomUnits = bottomHeight / unitSize;
-        
-        // Select pole index (0-3) based on units, clamped to available poles
-        const topPoleIndex = Math.min(3, Math.max(0, Math.round(topUnits) - 1));
-        const bottomPoleIndex = Math.min(3, Math.max(0, Math.round(bottomUnits) - 1));
-        
-        // Store initial width for physics body creation
-        const initialWidth = this.params.obstacleWidth;
-        
-        // Create physics bodies for balloon collision
-        // Note: Will be updated with actual rendered width after first draw
-        const topBody = Matter.Bodies.rectangle(
-            this.canvas.width + initialWidth / 2,
-            topHeight / 2,
-            initialWidth,
-            topHeight,
-            { 
-                isStatic: true,
-                restitution: 0.8, // Bouncy for balloon collisions
-                friction: 0.1,
-                collisionFilter: {
-                    category: 0x0001, // Obstacle category
-                    mask: 0xFFFF // Collides with everything
-                }
-            }
-        );
-        
-        const bottomBody = Matter.Bodies.rectangle(
-            this.canvas.width + this.params.obstacleOffset + initialWidth / 2,
-            gapPosition + gap / 2 + bottomHeight / 2,
-            initialWidth,
-            bottomHeight,
-            { 
-                isStatic: true,
-                restitution: 0.8, // Bouncy for balloon collisions
-                friction: 0.1,
-                collisionFilter: {
-                    category: 0x0001, // Obstacle category
-                    mask: 0xFFFF // Collides with everything
-                }
-            }
-        );
-        
-        Matter.World.add(this.world, [topBody, bottomBody]);
-        
-        // Top obstacle
-        this.obstacles.push({
-            x: this.canvas.width,
-            y: 0,
-            width: this.params.obstacleWidth,
-            height: topHeight,
-            passed: false,
-            type: 'top',
-            imageIndex: topPoleIndex,
-            offsetX: 0, // Top pole at base position
-            physicsBody: topBody
-        });
-        
-        // Bottom obstacle (offset horizontally for criss-cross pattern)
-        this.obstacles.push({
-            x: this.canvas.width + this.params.obstacleOffset,
-            y: gapPosition + gap / 2,
-            width: this.params.obstacleWidth,
-            height: bottomHeight,
-            passed: false,
-            type: 'bottom',
-            imageIndex: bottomPoleIndex,
-            offsetX: this.params.obstacleOffset, // Bottom pole offset
-            physicsBody: bottomBody
-        });
     }
     
     spawnBrowser() {
         // Randomly select which filled browser will appear after collection
         const filledBrowserIndex = Math.floor(Math.random() * this.browserTextures.filled.length);
         
-        // Spawn off-screen to the right (beyond canvas + browser size + buffer)
-        const x = this.canvas.width + this.params.browserSize + 100;
+        // Spawn off-screen to the right with some X variation to prevent stacking
+        const x = this.canvas.width + this.params.browserSize + 100 + Math.random() * 200;
         const y = 150 + Math.random() * (this.canvas.height - 300);
+        
+        // Check for overlapping with existing browsers and balloons
+        const minDistance = 800; // Minimum distance between entities (increased to prevent vertical stacking)
+        const tooClose = this.browsers.some(browser => {
+            const dx = x - browser.baseX;
+            const dy = y - browser.baseY;
+            const distance = Math.sqrt(dx * dx + dy * dy);
+            // Also check for vertical proximity (same column stacking)
+            const verticalStackCheck = Math.abs(dx) < 300 && Math.abs(dy) < 400;
+            return distance < minDistance || verticalStackCheck;
+        }) || this.balloons.some(balloon => {
+            const dx = x - balloon.body.position.x;
+            const dy = y - balloon.body.position.y;
+            return Math.sqrt(dx * dx + dy * dy) < minDistance;
+        });
+        
+        // Don't spawn if too close to existing entities
+        if (tooClose) {
+            return;
+        }
         
         this.browsers.push({
             baseX: x,        // Base position (moves with world)
@@ -639,13 +912,32 @@ class Game {
         const y = 200 + Math.random() * (this.canvas.height - 400); // Spawn in middle area
         const radius = this.params.balloonSize;
         
+        // Check for overlapping with existing balloons and browsers
+        const minDistance = 250; // Minimum distance between entities
+        const tooClose = this.balloons.some(balloon => {
+            const dx = x - balloon.body.position.x;
+            const dy = y - balloon.body.position.y;
+            return Math.sqrt(dx * dx + dy * dy) < minDistance;
+        }) || this.browsers.some(browser => {
+            const dx = x - browser.baseX;
+            const dy = y - browser.baseY;
+            return Math.sqrt(dx * dx + dy * dy) < minDistance;
+        });
+        
+        // Don't spawn if too close to existing entities
+        if (tooClose) {
+            return;
+        }
+        
         // Create Matter.js body with very light properties (float-like)
         const body = Matter.Bodies.circle(x, y, radius, {
             restitution: 0.8, // Bouncy for visible collisions
             friction: this.params.balloonFriction,
             frictionAir: this.params.balloonAirResistance,
+            frictionStatic: 0.1,
             density: 0.0001, // Very light like a balloon
             angularVelocity: (Math.random() - 0.5) * this.params.balloonRotationSpeed,
+            slop: 0.05,
             collisionFilter: {
                 category: 0x0002, // Balloon category
                 mask: 0xFFFF // Collides with everything
@@ -661,14 +953,50 @@ class Game {
             body,
             radius,
             textureIndex,
-            randomWindPhase: Math.random() * Math.PI * 2 // For random wind variation
+            randomWindPhase: Math.random() * Math.PI * 2, // For random wind variation
+            pointsAwarded: false // Track if points have been awarded for this balloon
         });
         
         console.log(`Balloon spawned! Total balloons: ${this.balloons.length}`);
     }
     
+    spawnPointPopup(x, y, type) {
+        this.pointPopups.push({
+            x: x,
+            startY: y, // Starting Y position (top of texture)
+            y: y,
+            type: type, // 'balloon' or 'browser'
+            age: 0,
+            maxAge: 60, // 1 second at 60fps
+            scaleInFrames: 6, // Scale animation duration
+            velocityY: -1 // Slight upward movement
+        });
+    }
+    
     // Update Logic
     update(deltaTime) {
+        // Handle countdown state
+        if (this.state === GAME_STATES.COUNTDOWN) {
+            this.countdownFrame++;
+            
+            // Check if we need to update countdown number
+            if (this.countdownFrame >= this.countdownFramesPerNumber) {
+                this.countdownFrame = 0;
+                this.countdownValue--;
+                
+                // When countdown reaches 0, start actual gameplay
+                if (this.countdownValue < 0) {
+                    this.state = GAME_STATES.PLAYING;
+                    // Start with a jump
+                    this.jump();
+                }
+            }
+            return;
+        }
+        
+        // Don't update game logic in design mode
+        if (this.state === GAME_STATES.DESIGN_MODE) return;
+        
         if (this.state !== GAME_STATES.PLAYING) return;
         
         this.frameCount++;
@@ -711,6 +1039,21 @@ class Game {
             return;
         }
         
+        // Progressive difficulty: Decrease distance between obstacles after score 1000
+        // This makes the game gradually harder as the player's score increases
+        if (this.score >= 1000) {
+            // Calculate difficulty factor: starts at 1.0 at score 1000, decreases gradually
+            // At score 1000: factor = 1.0 (distance = 1200)
+            // At score 2000: factor = 0.83 (distance = 1000)
+            // At score 3000: factor = 0.67 (distance = 800)
+            // At score 5000: factor = 0.5 (distance = 600) - very hard!
+            const baseDistance = 1200;
+            const minDistance = 600;
+            const scoreAbove1000 = this.score - 1000;
+            const difficultyFactor = Math.max(minDistance / baseDistance, 1 - (scoreAbove1000 / 4000));
+            this.params.obstacleDistance = baseDistance * difficultyFactor;
+        }
+        
         // Spawn obstacles
         if (Math.random() < this.params.obstacleFrequency) {
             this.spawnObstacle();
@@ -733,17 +1076,22 @@ class Game {
             // Update physics body position to match rendered obstacle
             if (obstacle.physicsBody && obstacle.width && obstacle.height) {
                 // Recreate physics body with correct size if this is first frame after draw
-                if (!obstacle.physicsBodyUpdated) {
+                if (!obstacle.physicsBodyUpdated && obstacle.width && obstacle.renderHeight) {
                     Matter.World.remove(this.world, obstacle.physicsBody);
                     
+                    // Use actual rendered dimensions for physics
+                    const physicsWidth = obstacle.width * this.params.obstacleCollisionSize; // Adjustable collision size
+                    const physicsHeight = obstacle.renderHeight;
+                    
+                    // Create a single rectangle body that matches the rendered pole exactly
                     const centerX = obstacle.x + obstacle.width / 2;
-                    const centerY = obstacle.y + obstacle.height / 2;
+                    const centerY = obstacle.y + physicsHeight / 2;
                     
                     obstacle.physicsBody = Matter.Bodies.rectangle(
                         centerX,
                         centerY,
-                        obstacle.width,
-                        obstacle.height,
+                        physicsWidth,
+                        physicsHeight,
                         { 
                             isStatic: true,
                             restitution: 0.8,
@@ -760,7 +1108,7 @@ class Game {
                 } else {
                     // Just update position
                     const centerX = obstacle.x + obstacle.width / 2;
-                    const centerY = obstacle.y + obstacle.height / 2;
+                    const centerY = obstacle.y + (obstacle.renderHeight || obstacle.height) / 2;
                     
                     Matter.Body.setPosition(obstacle.physicsBody, {
                         x: centerX,
@@ -826,11 +1174,48 @@ class Game {
                 browser.collected = true;
                 browser.isFading = true;
                 browser.fadeStartTime = this.frameCount;
-                this.distanceScore += 500; // Bonus for collecting browser
+                this.distanceScore += 100; // 100 points for collecting browser
                 
-                // Calculate bounce direction (use final position)
-                const dx = this.player.x - browser.x;
-                const dy = this.player.y - browser.y;
+                // Spawn point popup
+                this.spawnPointPopup(browser.x, browser.y, 'browser');
+                
+                // Calculate accurate bounce direction using closest point on rectangle with proper aspect ratio
+                const emptyTexture = this.browserTextures.empty;
+                let browserHalfWidth, browserHalfHeight;
+                
+                if (emptyTexture && emptyTexture.complete && emptyTexture.naturalWidth > 0) {
+                    const imgWidth = emptyTexture.naturalWidth;
+                    const imgHeight = emptyTexture.naturalHeight;
+                    const aspectRatio = imgWidth / imgHeight;
+                    const baseSize = this.params.browserSize;
+                    
+                    if (aspectRatio >= 1) {
+                        // Wider than tall
+                        const collisionWidth = baseSize * this.params.browserCollisionSize;
+                        const collisionHeight = collisionWidth / aspectRatio;
+                        browserHalfWidth = collisionWidth / 2;
+                        browserHalfHeight = collisionHeight / 2;
+                    } else {
+                        // Taller than wide
+                        const collisionHeight = baseSize * this.params.browserCollisionSize;
+                        const collisionWidth = collisionHeight * aspectRatio;
+                        browserHalfWidth = collisionWidth / 2;
+                        browserHalfHeight = collisionHeight / 2;
+                    }
+                } else {
+                    // Fallback to square if texture not loaded
+                    const browserHalfSize = (this.params.browserSize * this.params.browserCollisionSize) / 2;
+                    browserHalfWidth = browserHalfSize;
+                    browserHalfHeight = browserHalfSize;
+                }
+                
+                // Find the closest point on the rectangle to the player
+                const closestX = Math.max(browser.x - browserHalfWidth, Math.min(this.player.x, browser.x + browserHalfWidth));
+                const closestY = Math.max(browser.y - browserHalfHeight, Math.min(this.player.y, browser.y + browserHalfHeight));
+                
+                // Calculate direction from closest point to player center
+                const dx = this.player.x - closestX;
+                const dy = this.player.y - closestY;
                 const distance = Math.sqrt(dx * dx + dy * dy);
                 
                 if (distance > 0) {
@@ -838,14 +1223,13 @@ class Game {
                     const normalX = dx / distance;
                     const normalY = dy / distance;
                     
-                    // Calculate separation needed
-                    const hitboxRadius = (this.params.browserSize * 0.8) / 2;
-                    const overlap = (this.player.radius + hitboxRadius) - distance;
+                    // Calculate overlap (how much the player penetrated)
+                    const overlap = this.player.radius - distance;
                     
                     // Push player out to prevent penetration
                     if (overlap > 0) {
-                        this.player.x += normalX * overlap;
-                        this.player.y += normalY * overlap;
+                        this.player.x += normalX * (overlap + 2); // +2 for a small buffer
+                        this.player.y += normalY * (overlap + 2);
                     }
                     
                     // Apply bounce to player
@@ -887,8 +1271,8 @@ class Game {
                 y: (this.params.balloonWindY + randomWindY * 0.01) * 0.001
             });
             
-            // Apply continuous gentle rotation
-            Matter.Body.setAngularVelocity(balloon.body, balloon.body.angularVelocity * 0.99 + (Math.random() - 0.5) * this.params.balloonRotationSpeed * 0.1);
+            // Apply continuous gentle rotation with stronger damping
+            Matter.Body.setAngularVelocity(balloon.body, balloon.body.angularVelocity * 0.92 + (Math.random() - 0.5) * this.params.balloonRotationSpeed * 0.1);
             
             // Move with game scroll
             Matter.Body.setPosition(balloon.body, {
@@ -898,15 +1282,34 @@ class Game {
             
             // Check collision with player (light bounce)
             if (this.checkBalloonCollision(balloon)) {
-                // Apply a gentle push
-                const angle = Math.atan2(
-                    balloon.body.position.y - this.player.y,
-                    balloon.body.position.x - this.player.x
-                );
-                Matter.Body.applyForce(balloon.body, balloon.body.position, {
-                    x: Math.cos(angle) * 0.02,
-                    y: Math.sin(angle) * 0.02
-                });
+                // Mark balloon as hit to prevent multiple hits
+                if (!balloon.justHit) {
+                    balloon.justHit = true;
+                    setTimeout(() => { balloon.justHit = false; }, 500);
+                    
+                    // Apply a gentle push
+                    const angle = Math.atan2(
+                        balloon.body.position.y - this.player.y,
+                        balloon.body.position.x - this.player.x
+                    );
+                    Matter.Body.applyForce(balloon.body, balloon.body.position, {
+                        x: Math.cos(angle) * 0.02,
+                        y: Math.sin(angle) * 0.02
+                    });
+                    
+                    // Apply stronger rotation when hit by player
+                    const spinDirection = Math.random() > 0.5 ? 1 : -1;
+                    Matter.Body.setAngularVelocity(balloon.body, spinDirection * 0.15);
+                    
+                    // Add 20 points (only once per balloon)
+                    if (!balloon.pointsAwarded) {
+                        balloon.pointsAwarded = true;
+                        this.distanceScore += 20;
+                        
+                        // Spawn point popup
+                        this.spawnPointPopup(balloon.body.position.x, balloon.body.position.y, 'balloon');
+                    }
+                }
             }
             
             // Remove if off-screen (check all 4 bounds)
@@ -930,31 +1333,128 @@ class Game {
         this.distanceScore += this.params.gameSpeed * this.params.distanceScoreRate;
         this.score = Math.floor(this.distanceScore);
         this.updateScoreDisplay();
+        
+        // Update point popups
+        this.pointPopups = this.pointPopups.filter(popup => {
+            popup.y += popup.velocityY;
+            popup.x -= this.params.gameSpeed; // Move with world
+            popup.age++;
+            // Keep popup until it leaves the frame (with buffer)
+            return popup.x > -200 && popup.x < this.canvas.width + 200 &&
+                   popup.y > -200 && popup.y < this.canvas.height + 200;
+        });
     }
     
     // Collision Detection
     checkObstacleCollision(obstacle) {
-        // Circle vs Rectangle collision detection
-        // Find the closest point on the rectangle to the circle
-        const closestX = Math.max(obstacle.x, Math.min(this.player.x, obstacle.x + obstacle.width));
-        const closestY = Math.max(obstacle.y, Math.min(this.player.y, obstacle.y + obstacle.height));
+        // Calculate collision dimensions
+        const collisionHeight = obstacle.renderHeight || obstacle.height;
+        const collisionWidth = obstacle.width * this.params.poleCollisionSize;
         
-        // Calculate distance between circle center and closest point
+        // Safety check: skip collision if dimensions are invalid
+        if (!collisionWidth || collisionWidth <= 0 || isNaN(collisionWidth) || 
+            !collisionHeight || collisionHeight <= 0 || isNaN(collisionHeight)) {
+            console.error('%c❌ INVALID COLLISION DIMENSIONS!', 'color: #ff0000; font-weight: bold; font-size: 14px', {
+                width: obstacle.width,
+                renderHeight: obstacle.renderHeight,
+                height: obstacle.height,
+                collisionSize: this.params.poleCollisionSize,
+                calculatedWidth: collisionWidth,
+                calculatedHeight: collisionHeight,
+                type: obstacle.type
+            });
+            return false;
+        }
+        
+        const collisionCenterX = obstacle.x + obstacle.width / 2;
+        const collisionHalfWidth = collisionWidth / 2;
+        
+        // Quick AABB check for early exit
+        if (this.player.x + this.player.radius < collisionCenterX - collisionHalfWidth ||
+            this.player.x - this.player.radius > collisionCenterX + collisionHalfWidth ||
+            this.player.y + this.player.radius < obstacle.y ||
+            this.player.y - this.player.radius > obstacle.y + collisionHeight) {
+            return false;
+        }
+        
+        // If we passed AABB, check precise collision
+        if (this.frameCount % 30 === 0) {
+            console.log('⚠️ Player near obstacle - precise check...', {
+                playerX: Math.round(this.player.x),
+                playerY: Math.round(this.player.y),
+                playerRadius: Math.round(this.player.radius),
+                obstacleX: Math.round(obstacle.x),
+                obstacleY: Math.round(obstacle.y),
+                collisionWidth: Math.round(collisionWidth),
+                collisionHeight: Math.round(collisionHeight)
+            });
+        }
+        
+        // Circle-to-rectangle collision: find closest point on rectangle to circle center
+        const closestX = Math.max(collisionCenterX - collisionHalfWidth, 
+                                Math.min(this.player.x, collisionCenterX + collisionHalfWidth));
+        const closestY = Math.max(obstacle.y, Math.min(this.player.y, obstacle.y + collisionHeight));
+        
+        // Calculate distance from closest point to circle center
         const distanceX = this.player.x - closestX;
         const distanceY = this.player.y - closestY;
         const distanceSquared = (distanceX * distanceX) + (distanceY * distanceY);
         
+        const collided = distanceSquared < (this.player.radius * this.player.radius);
+        
+        if (collided) {
+            console.log('%c💥 COLLISION DETECTED!', 'color: #ff0000; font-weight: bold; font-size: 16px; background: #ffff00', { 
+                distance: Math.sqrt(distanceSquared).toFixed(2), 
+                radius: this.player.radius 
+            });
+        }
+        
         // Collision if distance is less than radius
-        return distanceSquared < (this.player.radius * this.player.radius);
+        return collided;
     }
     
     checkBrowserCollision(browser) {
-        // Use 80% of size for better collision (accounts for shadow but not too small)
-        const hitboxRadius = (this.params.browserSize * 0.8) / 2;
-        const dx = this.player.x - browser.x;
-        const dy = this.player.y - browser.y;
-        const distance = Math.sqrt(dx * dx + dy * dy);
-        return distance < this.player.radius + hitboxRadius;
+        // More accurate circle-to-rectangle collision with proper aspect ratio
+        const emptyTexture = this.browserTextures.empty;
+        
+        // Calculate collision box dimensions based on browser's aspect ratio
+        let browserHalfWidth, browserHalfHeight;
+        if (emptyTexture && emptyTexture.complete && emptyTexture.naturalWidth > 0) {
+            const imgWidth = emptyTexture.naturalWidth;
+            const imgHeight = emptyTexture.naturalHeight;
+            const aspectRatio = imgWidth / imgHeight;
+            const baseSize = this.params.browserSize;
+            
+            if (aspectRatio >= 1) {
+                // Wider than tall
+                const collisionWidth = baseSize * this.params.browserCollisionSize;
+                const collisionHeight = collisionWidth / aspectRatio;
+                browserHalfWidth = collisionWidth / 2;
+                browserHalfHeight = collisionHeight / 2;
+            } else {
+                // Taller than wide
+                const collisionHeight = baseSize * this.params.browserCollisionSize;
+                const collisionWidth = collisionHeight * aspectRatio;
+                browserHalfWidth = collisionWidth / 2;
+                browserHalfHeight = collisionHeight / 2;
+            }
+        } else {
+            // Fallback to square if texture not loaded
+            const browserHalfSize = (this.params.browserSize * this.params.browserCollisionSize) / 2;
+            browserHalfWidth = browserHalfSize;
+            browserHalfHeight = browserHalfSize;
+        }
+        
+        // Find the closest point on the rectangle to the circle center
+        const closestX = Math.max(browser.x - browserHalfWidth, Math.min(this.player.x, browser.x + browserHalfWidth));
+        const closestY = Math.max(browser.y - browserHalfHeight, Math.min(this.player.y, browser.y + browserHalfHeight));
+        
+        // Calculate distance from closest point to circle center
+        const dx = this.player.x - closestX;
+        const dy = this.player.y - closestY;
+        const distanceSquared = dx * dx + dy * dy;
+        
+        return distanceSquared < (this.player.radius * this.player.radius);
     }
     
     checkBalloonCollision(balloon) {
@@ -965,7 +1465,16 @@ class Game {
     }
     
     updateScoreDisplay() {
-        document.getElementById('scoreValue').textContent = this.score;
+        const scoreElement = document.getElementById('scoreValue');
+        scoreElement.textContent = this.score;
+        
+        // Update minimum width based on digit count to only change when digits increase
+        const digits = this.score.toString().length;
+        const minWidth = digits * 45; // Width per digit with tabular nums
+        const scorePill = scoreElement.parentElement;
+        if (scorePill) {
+            scorePill.style.minWidth = minWidth + 'px';
+        }
     }
     
     // Rendering
@@ -973,11 +1482,14 @@ class Game {
         const ctx = this.ctx;
         
         // Draw appropriate background based on game state
-        if (this.state === GAME_STATES.OPENING && this.bgOpeningScreen.complete && this.bgOpeningScreen.naturalWidth > 0) {
+        if ((this.state === GAME_STATES.OPENING || this.state === GAME_STATES.SETUP) && this.bgOpeningScreen.complete && this.bgOpeningScreen.naturalWidth > 0) {
             // Opening screen background image
             ctx.drawImage(this.bgOpeningScreen, 0, 0, this.canvas.width, this.canvas.height);
-        } else if (this.state === GAME_STATES.PLAYING && this.bgGameplay.complete && this.bgGameplay.naturalWidth > 0) {
-            // Gameplay background image
+            
+            // Draw tilable landscape layer on top (like in gameplay)
+            this.drawLandscapeParallaxLayer();
+        } else if ((this.state === GAME_STATES.PLAYING || this.state === GAME_STATES.COUNTDOWN) && this.bgGameplay.complete && this.bgGameplay.naturalWidth > 0) {
+            // Gameplay background image (for playing and countdown)
             ctx.drawImage(this.bgGameplay, 0, 0, this.canvas.width, this.canvas.height);
         } else {
             // Fallback gradient if images not loaded
@@ -1011,11 +1523,14 @@ class Game {
             // Draw player
             this.drawPlayer();
             
+            // Draw point popups (on top of everything)
+            this.drawPointPopups();
+            
             // Draw physics debug overlay if enabled
             if (this.params.showPhysicsDebug) {
                 this.drawPhysicsDebug();
             }
-        } else if (this.state === GAME_STATES.OPENING) {
+        } else if (this.state === GAME_STATES.OPENING || this.state === GAME_STATES.SETUP) {
             // Update player radius for opening screen
             this.player.radius = this.params.playerSize;
             
@@ -1036,6 +1551,365 @@ class Game {
             ctx.beginPath();
             ctx.arc(eyeOffset, -eyeSize * 0.6, eyeSize, 0, Math.PI * 2);
             ctx.fill();
+            
+            ctx.restore();
+            
+            // Show setup mode indicator
+            if (this.state === GAME_STATES.SETUP) {
+                ctx.save();
+                ctx.fillStyle = 'rgba(255, 255, 0, 0.8)';
+                ctx.font = 'bold 40px Arial';
+                ctx.textAlign = 'center';
+                ctx.fillText('🔧 SETUP MODE - Press S to exit', this.canvas.width / 2, 80);
+                ctx.restore();
+            }
+        } else if (this.state === GAME_STATES.COUNTDOWN) {
+            // Draw countdown screen (similar to gameplay but with countdown text)
+            // Draw parallax layers
+            this.drawCloudsParallaxLayer();
+            this.drawLandscapeParallaxLayer();
+            
+            // Draw player in starting position
+            this.player.radius = this.params.playerSize;
+            ctx.save();
+            ctx.translate(this.player.x, this.player.y);
+            
+            // Draw player as circle
+            ctx.fillStyle = CONFIG.ASSETS.PLAYER.color;
+            ctx.beginPath();
+            ctx.arc(0, 0, this.player.radius, 0, Math.PI * 2);
+            ctx.fill();
+            
+            // Add simple "eye" to show direction (scale with player size)
+            const eyeSize = Math.max(6, this.player.radius * 0.2);
+            const eyeOffset = this.player.radius * 0.25;
+            ctx.fillStyle = '#FFFFFF';
+            ctx.beginPath();
+            ctx.arc(eyeOffset, -eyeSize * 0.6, eyeSize, 0, Math.PI * 2);
+            ctx.fill();
+            
+            ctx.restore();
+            
+            // Draw countdown number or "GO!"
+            ctx.save();
+            ctx.fillStyle = '#FFFFFF';
+            ctx.strokeStyle = '#000000';
+            ctx.lineWidth = 8;
+            ctx.font = 'bold 200px Arial';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            
+            const centerX = this.canvas.width / 2;
+            const centerY = this.canvas.height / 2;
+            
+            const text = this.countdownValue > 0 ? this.countdownValue.toString() : 'GO!';
+            ctx.strokeText(text, centerX, centerY);
+            ctx.fillText(text, centerX, centerY);
+            
+            ctx.restore();
+        } else if (this.state === GAME_STATES.DESIGN_MODE) {
+            // Design mode - show all game elements for scale adjustment
+            this.drawDesignMode();
+        }
+        
+        // Draw debug overlays (grid and reference image)
+        this.drawDebugOverlays();
+    }
+    
+    drawDesignMode() {
+        const ctx = this.ctx;
+        
+        // Draw gameplay background
+        if (this.bgGameplay.complete && this.bgGameplay.naturalWidth > 0) {
+            ctx.drawImage(this.bgGameplay, 0, 0, this.canvas.width, this.canvas.height);
+        }
+        
+        // Draw parallax layers
+        this.drawCloudsParallaxLayer();
+        this.drawLandscapeParallaxLayer();
+        
+        // Layout positions
+        const leftX = 300;
+        const centerX = this.canvas.width / 2;
+        const rightX = this.canvas.width - 800;
+        const topY = 300;
+        const midY = this.canvas.height / 2;
+        const bottomY = this.canvas.height - 300;
+        
+        // Draw title
+        ctx.save();
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
+        ctx.fillRect(0, 0, this.canvas.width, 120);
+        ctx.fillStyle = '#FFFFFF';
+        ctx.strokeStyle = '#000000';
+        ctx.lineWidth = 4;
+        ctx.font = 'bold 60px Arial';
+        ctx.textAlign = 'center';
+        ctx.strokeText('🎨 DESIGN MODE - All Elements Visible', centerX, 70);
+        ctx.fillText('🎨 DESIGN MODE - All Elements Visible', centerX, 70);
+        ctx.restore();
+        
+        // 1. Draw CHARACTER at left
+        this.player.radius = this.params.playerSize;
+        ctx.save();
+        ctx.translate(leftX, midY);
+        ctx.fillStyle = CONFIG.ASSETS.PLAYER.color;
+        ctx.beginPath();
+        ctx.arc(0, 0, this.player.radius, 0, Math.PI * 2);
+        ctx.fill();
+        const eyeSize = Math.max(6, this.player.radius * 0.2);
+        const eyeOffset = this.player.radius * 0.25;
+        ctx.fillStyle = '#FFFFFF';
+        ctx.beginPath();
+        ctx.arc(eyeOffset, -eyeSize * 0.6, eyeSize, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+        
+        // Label
+        ctx.save();
+        ctx.fillStyle = '#FFFFFF';
+        ctx.strokeStyle = '#000000';
+        ctx.lineWidth = 3;
+        ctx.font = 'bold 30px Arial';
+        ctx.textAlign = 'center';
+        ctx.strokeText('Character', leftX, midY + 150);
+        ctx.fillText('Character', leftX, midY + 150);
+        ctx.restore();
+        
+        // 2. Draw ALL 4 POLES (top and bottom) in center
+        const poleStartX = centerX - 600;
+        const poleSpacing = 300;
+        
+        // Draw all 4 pole pairs
+        for (let i = 0; i < 4; i++) {
+            const poleX = poleStartX + (i * poleSpacing);
+            
+            // Calculate heights for display (using unit sizes)
+            const unitSize = this.canvas.height / 6;
+            const displayTopHeight = unitSize * (i + 1);
+            const displayBottomHeight = unitSize * (i + 1);
+            
+            // Get pole images
+            const topImage = this.obstaclePoles.top[i];
+            const bottomImage = this.obstaclePoles.bottom[i];
+            
+            if (topImage && topImage.complete && topImage.naturalWidth > 0) {
+                // Calculate width based on aspect ratio
+                const aspectRatio = topImage.naturalWidth / topImage.naturalHeight;
+                const displayWidth = displayTopHeight * aspectRatio * this.params.poleWidthScale;
+                
+                // Draw top pole
+                ctx.save();
+                ctx.drawImage(
+                    topImage,
+                    poleX - displayWidth / 2,
+                    topY - displayTopHeight,
+                    displayWidth,
+                    displayTopHeight
+                );
+                ctx.restore();
+            }
+            
+            if (bottomImage && bottomImage.complete && bottomImage.naturalWidth > 0) {
+                // Calculate width based on aspect ratio
+                const aspectRatio = bottomImage.naturalWidth / bottomImage.naturalHeight;
+                const displayWidth = displayBottomHeight * aspectRatio * this.params.poleWidthScale;
+                
+                // Draw bottom pole
+                ctx.save();
+                ctx.drawImage(
+                    bottomImage,
+                    poleX - displayWidth / 2,
+                    bottomY,
+                    displayWidth,
+                    displayBottomHeight
+                );
+                ctx.restore();
+            }
+            
+            // Label
+            ctx.save();
+            ctx.fillStyle = '#FFFFFF';
+            ctx.strokeStyle = '#000000';
+            ctx.lineWidth = 2;
+            ctx.font = 'bold 24px Arial';
+            ctx.textAlign = 'center';
+            ctx.strokeText(`Pole ${i + 1}`, poleX, midY);
+            ctx.fillText(`Pole ${i + 1}`, poleX, midY);
+            ctx.restore();
+        }
+        
+        // 3. Draw BROWSERS at top right
+        const browserStartX = rightX;
+        const browserY = topY + 200;
+        
+        if (this.browserTextures.length > 0) {
+            const browser = this.browserTextures[0];
+            if (browser && browser.complete && browser.naturalWidth > 0) {
+                const scale = this.params.browserSize / browser.naturalHeight;
+                const width = browser.naturalWidth * scale;
+                const height = this.params.browserSize;
+                
+                ctx.save();
+                ctx.drawImage(
+                    browser,
+                    browserStartX - width / 2,
+                    browserY - height / 2,
+                    width,
+                    height
+                );
+                ctx.restore();
+                
+                // Collision frame if enabled
+                if (this.params.showCollisionFrame) {
+                    const collisionSize = Math.min(width, height) * this.params.browserCollisionSize;
+                    ctx.save();
+                    ctx.strokeStyle = '#00FF00';
+                    ctx.lineWidth = 3;
+                    ctx.strokeRect(
+                        browserStartX - collisionSize / 2,
+                        browserY - collisionSize / 2,
+                        collisionSize,
+                        collisionSize
+                    );
+                    ctx.restore();
+                }
+            }
+        }
+        
+        // Label
+        ctx.save();
+        ctx.fillStyle = '#FFFFFF';
+        ctx.strokeStyle = '#000000';
+        ctx.lineWidth = 3;
+        ctx.font = 'bold 30px Arial';
+        ctx.textAlign = 'center';
+        ctx.strokeText('Browser', browserStartX, browserY + 150);
+        ctx.fillText('Browser', browserStartX, browserY + 150);
+        ctx.restore();
+        
+        // 4. Draw BALLOONS at bottom right
+        const balloonStartX = rightX;
+        const balloonY = bottomY - 100;
+        
+        if (this.balloonTextures.length > 0) {
+            const balloon = this.balloonTextures[0];
+            if (balloon && balloon.complete && balloon.naturalWidth > 0) {
+                const radius = this.params.balloonSize / 2;
+                const scale = (radius * 2) / balloon.naturalHeight;
+                const width = balloon.naturalWidth * scale;
+                const height = balloon.naturalHeight * scale;
+                
+                ctx.save();
+                ctx.drawImage(
+                    balloon,
+                    balloonStartX - width / 2,
+                    balloonY - height / 2,
+                    width,
+                    height
+                );
+                ctx.restore();
+            }
+        }
+        
+        // Label
+        ctx.save();
+        ctx.fillStyle = '#FFFFFF';
+        ctx.strokeStyle = '#000000';
+        ctx.lineWidth = 3;
+        ctx.font = 'bold 30px Arial';
+        ctx.textAlign = 'center';
+        ctx.strokeText('Balloon', balloonStartX, balloonY + 150);
+        ctx.fillText('Balloon', balloonStartX, balloonY + 150);
+        ctx.restore();
+        
+        // Instructions at bottom
+        ctx.save();
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
+        ctx.fillRect(0, this.canvas.height - 100, this.canvas.width, 100);
+        ctx.fillStyle = '#FFFF00';
+        ctx.strokeStyle = '#000000';
+        ctx.lineWidth = 3;
+        ctx.font = 'bold 36px Arial';
+        ctx.textAlign = 'center';
+        ctx.strokeText('Press D for Tweakpane | Press S to return to game', centerX, this.canvas.height - 50);
+        ctx.fillText('Press D for Tweakpane | Press S to return to game', centerX, this.canvas.height - 50);
+        ctx.restore();
+    }
+    
+    drawDebugOverlays() {
+        const ctx = this.ctx;
+        
+        // Draw reference image if enabled
+        if (this.params.showReferenceImage) {
+            const refImg = document.getElementById('referenceImage');
+            
+            if (!refImg) {
+                console.warn('Reference image element not found!');
+            } else if (!refImg.complete) {
+                console.warn('Reference image still loading...');
+            } else if (refImg.naturalWidth === 0) {
+                console.warn('Reference image failed to load. Check path: assets/reference.png');
+            } else {
+                // Image is good, draw it
+                ctx.save();
+                ctx.globalAlpha = this.params.referenceOpacity;
+                ctx.drawImage(refImg, 0, 0, this.canvas.width, this.canvas.height);
+                ctx.restore();
+            }
+        }
+        
+        // Draw grid if enabled
+        if (this.params.showGrid) {
+            ctx.save();
+            ctx.strokeStyle = 'rgba(255, 0, 255, 0.5)';
+            ctx.lineWidth = 1;
+            
+            // Vertical lines every 100px
+            for (let x = 0; x <= this.canvas.width; x += 100) {
+                ctx.beginPath();
+                ctx.moveTo(x, 0);
+                ctx.lineTo(x, this.canvas.height);
+                ctx.stroke();
+                
+                // Label every 500px
+                if (x % 500 === 0) {
+                    ctx.fillStyle = 'rgba(255, 0, 255, 0.8)';
+                    ctx.font = '20px monospace';
+                    ctx.fillText(x, x + 5, 20);
+                }
+            }
+            
+            // Horizontal lines every 100px
+            for (let y = 0; y <= this.canvas.height; y += 100) {
+                ctx.beginPath();
+                ctx.moveTo(0, y);
+                ctx.lineTo(this.canvas.width, y);
+                ctx.stroke();
+                
+                // Label every 500px
+                if (y % 500 === 0) {
+                    ctx.fillStyle = 'rgba(255, 0, 255, 0.8)';
+                    ctx.font = '20px monospace';
+                    ctx.fillText(y, 5, y + 20);
+                }
+            }
+            
+            // Center lines (bold)
+            ctx.strokeStyle = 'rgba(255, 0, 0, 0.7)';
+            ctx.lineWidth = 2;
+            
+            // Vertical center
+            ctx.beginPath();
+            ctx.moveTo(this.canvas.width / 2, 0);
+            ctx.lineTo(this.canvas.width / 2, this.canvas.height);
+            ctx.stroke();
+            
+            // Horizontal center
+            ctx.beginPath();
+            ctx.moveTo(0, this.canvas.height / 2);
+            ctx.lineTo(this.canvas.width, this.canvas.height / 2);
+            ctx.stroke();
             
             ctx.restore();
         }
@@ -1140,17 +2014,20 @@ class Game {
         });
         
         // Draw obstacle physics bodies
-        ctx.strokeStyle = 'rgba(255, 0, 0, 0.5)';
-        ctx.lineWidth = 3;
+        ctx.strokeStyle = 'rgba(255, 0, 0, 0.7)';
+        ctx.fillStyle = 'rgba(255, 0, 0, 0.15)';
+        ctx.lineWidth = 2;
         this.obstacles.forEach(obstacle => {
-            if (obstacle.physicsBody) {
-                const pos = obstacle.physicsBody.position;
-                ctx.strokeRect(
-                    pos.x - obstacle.width / 2,
-                    pos.y - obstacle.height / 2,
-                    obstacle.width,
-                    obstacle.height
-                );
+            if (obstacle.physicsBody && obstacle.physicsBody.vertices) {
+                const vertices = obstacle.physicsBody.vertices;
+                ctx.beginPath();
+                ctx.moveTo(vertices[0].x, vertices[0].y);
+                for (let i = 1; i < vertices.length; i++) {
+                    ctx.lineTo(vertices[i].x, vertices[i].y);
+                }
+                ctx.closePath();
+                ctx.fill();
+                ctx.stroke();
             }
         });
     }
@@ -1228,7 +2105,20 @@ class Game {
     drawObstacles() {
         const ctx = this.ctx;
         
-        this.obstacles.forEach(obstacle => {
+        // Debug: log every 60 frames
+        if (this.frameCount % 60 === 0 && this.obstacles.length > 0) {
+            const firstObstacle = this.obstacles[0];
+            console.log('📊 Drawing obstacles - First obstacle:', {
+                type: firstObstacle.type,
+                x: Math.round(firstObstacle.x),
+                y: Math.round(firstObstacle.y),
+                width: Math.round(firstObstacle.width),
+                height: Math.round(firstObstacle.height),
+                renderHeight: Math.round(firstObstacle.renderHeight || 0)
+            });
+        }
+        
+        this.obstacles.forEach((obstacle, index) => {
             let poleImage = null;
             
             // Get the appropriate pole image
@@ -1240,32 +2130,19 @@ class Game {
             
             // Draw pole image if loaded
             if (poleImage && poleImage.complete && poleImage.naturalWidth > 0) {
-                const imgWidth = poleImage.naturalWidth;
-                const imgHeight = poleImage.naturalHeight;
-                
-                // Apply consistent scale factor to all poles
-                // Scale factor from params (obstacleWidth acts as scale multiplier)
-                const scaleFactor = this.params.obstacleWidth / 100;
-                
-                // Calculate scaled dimensions maintaining aspect ratio
-                const displayWidth = imgWidth * scaleFactor;
-                const displayHeight = imgHeight * scaleFactor;
-                
-                // Update collision box based on actual rendered size
-                obstacle.width = displayWidth;
-                obstacle.height = displayHeight;
+                // Use fixed width and height from obstacle
+                const displayWidth = obstacle.width;
+                const displayHeight = obstacle.renderHeight || obstacle.height;
                 
                 if (obstacle.type === 'top') {
                     // Top poles: anchor to top, hang down
-                    obstacle.y = 0;
                     ctx.drawImage(
                         poleImage,
-                        obstacle.x, 0,
+                        obstacle.x, obstacle.y,
                         displayWidth, displayHeight
                     );
                 } else {
                     // Bottom poles: anchor to bottom, grow up
-                    obstacle.y = this.canvas.height - displayHeight;
                     ctx.drawImage(
                         poleImage,
                         obstacle.x, obstacle.y,
@@ -1274,8 +2151,6 @@ class Game {
                 }
             } else {
                 // Fallback: draw simple rectangle if image not loaded
-                obstacle.width = this.params.obstacleWidth;
-                
                 const grad = ctx.createLinearGradient(
                     obstacle.x, 0,
                     obstacle.x + obstacle.width, 0
@@ -1292,6 +2167,24 @@ class Game {
                 ctx.lineWidth = 3;
                 ctx.strokeRect(obstacle.x, obstacle.y, obstacle.width, obstacle.height);
             }
+            
+            // Draw collision debug box if enabled
+            if (this.params.showPoleCollision) {
+                const collisionHeight = obstacle.renderHeight || obstacle.height;
+                const collisionWidth = obstacle.width * this.params.poleCollisionSize;
+                const collisionCenterX = obstacle.x + obstacle.width / 2;
+                const collisionX = collisionCenterX - collisionWidth / 2;
+                
+                ctx.strokeStyle = 'rgba(255, 0, 0, 0.8)';
+                ctx.lineWidth = 3;
+                ctx.strokeRect(collisionX, obstacle.y, collisionWidth, collisionHeight);
+                
+                // Draw a label
+                ctx.fillStyle = 'rgba(255, 0, 0, 0.8)';
+                ctx.font = '12px monospace';
+                ctx.fillText(`W:${Math.round(collisionWidth)} H:${Math.round(collisionHeight)}`, 
+                           collisionX + 5, obstacle.y + 20);
+            }
         });
     }
     
@@ -1299,7 +2192,7 @@ class Game {
         const ctx = this.ctx;
         
         this.browsers.forEach(browser => {
-            const size = this.params.browserSize;
+            const baseSize = this.params.browserSize;
             
             ctx.save();
             
@@ -1312,14 +2205,31 @@ class Game {
             const filledTexture = this.browserTextures.filled[browser.filledBrowserIndex];
             
             if (emptyTexture && emptyTexture.complete && emptyTexture.naturalWidth > 0) {
+                // Calculate aspect ratio and maintain proportions
+                const imgWidth = emptyTexture.naturalWidth;
+                const imgHeight = emptyTexture.naturalHeight;
+                const aspectRatio = imgWidth / imgHeight;
+                
+                // Scale based on base size while maintaining aspect ratio
+                let drawWidth, drawHeight;
+                if (aspectRatio >= 1) {
+                    // Wider than tall
+                    drawWidth = baseSize;
+                    drawHeight = baseSize / aspectRatio;
+                } else {
+                    // Taller than wide
+                    drawHeight = baseSize;
+                    drawWidth = baseSize * aspectRatio;
+                }
+                
                 // Draw empty browser with fading opacity
                 const emptyOpacity = 1 - browser.fadeProgress;
                 if (emptyOpacity > 0) {
                     ctx.globalAlpha = emptyOpacity;
                     ctx.drawImage(
                         emptyTexture,
-                        -size / 2, -size / 2,
-                        size, size
+                        -drawWidth / 2, -drawHeight / 2,
+                        drawWidth, drawHeight
                     );
                 }
                 
@@ -1328,8 +2238,8 @@ class Game {
                     ctx.globalAlpha = browser.fadeProgress;
                     ctx.drawImage(
                         filledTexture,
-                        -size / 2, -size / 2,
-                        size, size
+                        -drawWidth / 2, -drawHeight / 2,
+                        drawWidth, drawHeight
                     );
                 }
                 
@@ -1338,8 +2248,31 @@ class Game {
                 // Fallback: draw simple circle if textures not loaded
                 ctx.fillStyle = browser.collected ? '#00FF00' : '#FFD700';
                 ctx.beginPath();
-                ctx.arc(0, 0, size / 2, 0, Math.PI * 2);
+                ctx.arc(0, 0, baseSize / 2, 0, Math.PI * 2);
                 ctx.fill();
+            }
+            
+            // Draw collision frame if enabled
+            if (this.params.showBrowserCollision) {
+                // Calculate collision box with same aspect ratio as browser
+                const imgWidth = emptyTexture.naturalWidth;
+                const imgHeight = emptyTexture.naturalHeight;
+                const aspectRatio = imgWidth / imgHeight;
+                
+                let collisionWidth, collisionHeight;
+                if (aspectRatio >= 1) {
+                    // Wider than tall
+                    collisionWidth = baseSize * this.params.browserCollisionSize;
+                    collisionHeight = collisionWidth / aspectRatio;
+                } else {
+                    // Taller than wide
+                    collisionHeight = baseSize * this.params.browserCollisionSize;
+                    collisionWidth = collisionHeight * aspectRatio;
+                }
+                
+                ctx.strokeStyle = '#FF00FF';
+                ctx.lineWidth = 3;
+                ctx.strokeRect(-collisionWidth / 2, -collisionHeight / 2, collisionWidth, collisionHeight);
             }
             
             ctx.restore();
@@ -1427,6 +2360,57 @@ class Game {
         });
     }
     
+    drawPointPopups() {
+        const ctx = this.ctx;
+        
+        this.pointPopups.forEach(popup => {
+            const texture = popup.type === 'balloon' 
+                ? this.pointPopupTextures.balloon 
+                : this.pointPopupTextures.browser;
+            
+            // Calculate scale with bounce (0.3 to 1.0 in 6 frames)
+            let scale = 1.0;
+            if (popup.age < popup.scaleInFrames) {
+                const t = popup.age / popup.scaleInFrames; // 0 to 1
+                // Bounce easing: overshoot and settle
+                const bounce = t < 0.5 
+                    ? 4 * t * t * t 
+                    : 1 - Math.pow(-2 * t + 2, 3) / 2;
+                scale = 0.3 + (bounce * 0.7); // 0.3 to 1.0
+            }
+            
+            const baseSize = 100; // Base size for popup
+            const size = baseSize * scale;
+            
+            if (texture && texture.complete && texture.naturalWidth > 0) {
+                ctx.save();
+                
+                // Popup from top of texture (anchor at top, grow downward)
+                const drawX = popup.x - size / 2;
+                const drawY = popup.startY; // Anchor at starting Y
+                
+                ctx.drawImage(
+                    texture,
+                    drawX,
+                    drawY,
+                    size,
+                    size
+                );
+                
+                ctx.restore();
+            } else {
+                // Fallback text if texture not loaded
+                ctx.save();
+                ctx.fillStyle = popup.type === 'balloon' ? '#00FF00' : '#FFD700';
+                ctx.font = `bold ${30 * scale}px Arial`;
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'top';
+                ctx.fillText(popup.type === 'balloon' ? '+20' : '+100', popup.x, popup.startY);
+                ctx.restore();
+            }
+        });
+    }
+    
     // Main Game Loop
     gameLoop() {
         const currentTime = performance.now();
@@ -1442,13 +2426,17 @@ class Game {
 
 // Initialize game when DOM is ready
 window.addEventListener('DOMContentLoaded', () => {
-    console.log('Initializing Ariya Game...');
+    console.log('%c═══════════════════════════════════════════════════════', 'color: #00ff00; font-size: 16px; font-weight: bold');
+    console.log('%c🎮 Ariya Game v2.1 - BUILD 2026-02-04-1820 🎮', 'color: #ffff00; font-size: 18px; font-weight: bold; background: #000');
+    console.log('%c✓ FIXED POLE WIDTH | ✓ ENHANCED COLLISION DEBUG', 'color: #00ffff; font-size: 14px');
+    console.log('%c═══════════════════════════════════════════════════════', 'color: #00ff00; font-size: 16px; font-weight: bold');
     try {
         const game = new Game();
-        console.log('Game initialized successfully!');
+        console.log('%c✓ Game initialized successfully!', 'color: #00ff00; font-weight: bold');
         console.log('Canvas size:', game.canvas.width, 'x', game.canvas.height);
-        console.log('Press any key or click to start playing');
+        console.log('%cPress any key or click to start playing', 'color: #ffaa00; font-weight: bold');
+        console.log('%c🔍 Watch for emoji debug messages: ✓ ⚠️ 💥 📊 ❌', 'color: #ff00ff; font-weight: bold');
     } catch (error) {
-        console.error('Failed to initialize game:', error);
+        console.error('❌ Failed to initialize game:', error);
     }
 });
