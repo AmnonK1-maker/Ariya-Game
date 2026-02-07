@@ -291,8 +291,8 @@ class Game {
             trailStartOpacity: 0.8,
             trailEndOpacity: 0,
             trailStartColor: { r: 0, g: 0, b: 0 },
-            trailMiddleColor: { r: 255, g: 100, b: 0 },
-            trailEndColor: { r: 100, g: 100, b: 255 },
+            trailMiddleColor: { r: 96, g: 197, b: 255 },
+            trailEndColor: { r: 180, g: 255, b: 68 },
             // UI Debug
             showReferenceImage: false,
             referenceOpacity: 0.5,
@@ -788,8 +788,8 @@ class Game {
         this.params.trailStartOpacity = 0.8;
         this.params.trailEndOpacity = 0;
         this.params.trailStartColor = { r: 0, g: 0, b: 0 };
-        this.params.trailMiddleColor = { r: 255, g: 100, b: 0 };
-        this.params.trailEndColor = { r: 100, g: 100, b: 255 };
+        this.params.trailMiddleColor = { r: 96, g: 197, b: 255 };
+        this.params.trailEndColor = { r: 180, g: 255, b: 68 };
         this.pane.refresh();
     }
     
@@ -1505,10 +1505,10 @@ class Game {
             this.spawnBrowser();
         }
         
-        // Spawn balloons
-        if (Math.random() < this.params.balloonFrequency) {
-            this.spawnBalloon();
-        }
+        // Spawn balloons (TEMPORARILY DISABLED)
+        // if (Math.random() < this.params.balloonFrequency) {
+        //     this.spawnBalloon();
+        // }
         
         // Spawn projectiles
         if (Math.random() < this.params.projectileSpawnRate) {
@@ -1527,23 +1527,29 @@ class Game {
             // Update rotation
             projectile.rotation += projectile.rotationSpeed;
             
-            // Check collision with character (works during sweep or any contact)
+            // Check collision with character
             if (!projectile.canCollide) {
                 const dx = projectile.x - this.player.x;
                 const dy = projectile.y - this.player.y;
                 const distance = Math.sqrt(dx * dx + dy * dy);
                 const collisionDist = projectile.radius + this.params.playerSize / 2;
                 
+                // Debug logging every 60 frames for each projectile
+                if (this.frameCount % 60 === 0) {
+                    console.log(`🔍 Projectile check: distance=${distance.toFixed(1)}, collisionDist=${collisionDist.toFixed(1)}, player=(${this.player.x.toFixed(0)},${this.player.y.toFixed(0)}), projectile=(${projectile.x.toFixed(0)},${projectile.y.toFixed(0)})`);
+                }
+                
                 if (distance < collisionDist) {
-                    // Only activate if character is sweeping
-                    if (this.characterAnimation.current === 'sweep') {
-                        // Character hit the projectile - now it can collide with other objects
-                        projectile.canCollide = true;
-                        // Adjust velocity based on hit direction
-                        projectile.velocityX *= 1.5;
-                        projectile.velocityY = -Math.abs(projectile.velocityY) * 0.5; // Bounce up slightly
-                        console.log('🎯 Projectile activated by player hit!');
-                    }
+                    // Character hit the projectile - now it can collide with other objects
+                    projectile.canCollide = true;
+                    // Adjust velocity based on hit direction
+                    projectile.velocityX *= 1.5;
+                    projectile.velocityY = -Math.abs(projectile.velocityY) * 0.5; // Bounce up slightly
+                    
+                    // Play sweep animation on hit
+                    this.playCharacterAnimation('sweep');
+                    
+                    console.log('🎯 PROJECTILE ACTIVATED! Player hit at distance:', distance.toFixed(1));
                 }
             }
             
@@ -2106,8 +2112,8 @@ class Game {
             // Draw parallax landscape (above clouds, below game elements)
             this.drawLandscapeParallaxLayer();
             
-            // Draw balloons (background layer)
-            this.drawBalloons();
+            // Draw balloons (background layer) - TEMPORARILY DISABLED
+            // this.drawBalloons();
             
             // Draw projectiles
             this.drawProjectiles();
