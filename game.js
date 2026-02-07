@@ -277,7 +277,7 @@ class Game {
             showPoleDistance: false,
             obstacleOffset: 800,
             browserFrequency: 0.008,
-            browserSize: 200,
+            browserSize: 500,
             balloonFrequency: 0.02,
             balloonSize: 80,
             balloonWindX: -0.05,
