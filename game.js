@@ -945,26 +945,20 @@ class Game {
         // Hide score display
         document.getElementById('scoreDisplay').classList.add('hidden');
         
-        // Wait 0.5 seconds before showing game over screen
-        setTimeout(() => {
-            // Check if still in game over state (user might have restarted)
-            if (this.state !== GAME_STATES.GAME_OVER) return;
-            
-            // Check if high score and show appropriate screen
-            if (this.isHighScore(this.score)) {
-                // Show success screen (top 10)
-                document.getElementById('gameOverScreenSuccess').classList.remove('hidden');
-                document.getElementById('gameOverScreenFail').classList.add('hidden');
-                document.getElementById('successScore').textContent = this.score;
-                document.getElementById('playerNameInput').value = '';
-                document.getElementById('playerNameInput').focus();
-            } else {
-                // Show fail screen (not in top 10)
-                document.getElementById('gameOverScreenFail').classList.remove('hidden');
-                document.getElementById('gameOverScreenSuccess').classList.add('hidden');
-                document.getElementById('failScore').textContent = this.score;
-            }
-        }, 500); // 500ms = 0.5 seconds
+        // Check if high score and show appropriate screen immediately
+        if (this.isHighScore(this.score)) {
+            // Show success screen (top 10)
+            document.getElementById('gameOverScreenSuccess').classList.remove('hidden');
+            document.getElementById('gameOverScreenFail').classList.add('hidden');
+            document.getElementById('successScore').textContent = this.score;
+            document.getElementById('playerNameInput').value = '';
+            document.getElementById('playerNameInput').focus();
+        } else {
+            // Show fail screen (not in top 10)
+            document.getElementById('gameOverScreenFail').classList.remove('hidden');
+            document.getElementById('gameOverScreenSuccess').classList.add('hidden');
+            document.getElementById('failScore').textContent = this.score;
+        }
     }
     
     restart() {
