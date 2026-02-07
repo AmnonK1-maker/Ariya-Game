@@ -389,6 +389,7 @@ class Game {
         this.browsers = [];
         this.balloons = [];
         this.projectiles = []; // Flying balls with catapult trajectory
+        this.projectileSpawnCounter = 0; // Track spawns for helmet/ball ratio
         
         // Physics engine for balloons
         this.initPhysics();
@@ -927,6 +928,7 @@ class Game {
         });
         this.balloons = [];
         this.projectiles = [];
+        this.projectileSpawnCounter = 0; // Reset spawn counter
         
         // Clear point popups
         this.pointPopups = [];
@@ -999,6 +1001,7 @@ class Game {
         // Clear all balloons
         this.balloons = [];
         this.projectiles = [];
+        this.projectileSpawnCounter = 0; // Reset spawn counter
         
         // Clear point popups
         this.pointPopups = [];
@@ -1339,8 +1342,17 @@ class Game {
         const velocityX = -this.params.projectileSpeed * (1 + (Math.random() - 0.5) * 0.3);
         const velocityY = -this.params.projectileSpeed * 1.5 * (1 + (Math.random() - 0.5) * 0.3);
         
-        // Randomly select ball texture (0 or 1)
-        const textureIndex = Math.floor(Math.random() * this.projectileTextures.length);
+        // Spawn pattern: 4 balls, then 1 helmet
+        // Counter % 5: 0,1,2,3 = ball (index 0-1), 4 = helmet (index 2-6)
+        let textureIndex;
+        if (this.projectileSpawnCounter % 5 === 4) {
+            // Every 5th projectile: spawn helmet (indices 2-6)
+            textureIndex = 2 + Math.floor(Math.random() * 5);
+        } else {
+            // Otherwise: spawn ball (indices 0-1)
+            textureIndex = Math.floor(Math.random() * 2);
+        }
+        this.projectileSpawnCounter++;
         
         this.projectiles.push({
             x: startX,
