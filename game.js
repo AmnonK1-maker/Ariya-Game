@@ -336,11 +336,11 @@ class Game {
             countdownGradientEndPoint: 1.00,
             
             // Projectile ball parameters
-            projectileSpeed: 8.0,
-            projectileSpawnRate: 0.01,
-            projectileSize: 120,
-            projectileGravity: 0.3,
-            projectileArcRandomness: 0.3
+            projectileSpeed: 22.0,
+            projectileSpawnRate: 0.020,
+            projectileSize: 150,
+            projectileGravity: 0.30,
+            projectileArcRandomness: 0.30
         };
         
         // Game state
