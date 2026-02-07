@@ -185,10 +185,10 @@ class Game {
         this.browserTextures.empty.src = 'assets/Aria Game - Websites/Empty Browser.png';
         
         // Load filled browser variations (no shadows version)
-        for (let i = 1; i <= 5; i++) {
+        for (let i = 1; i <= 6; i++) {
             const img = new Image();
-            img.onload = () => console.log(`Browser-${i} loaded`);
-            img.src = `assets/Aria Game - Websites/Browser-${i}.png`;
+            img.onload = () => console.log(`Browser_${i} loaded`);
+            img.src = `assets/Aria Game - Websites/Browser_${i}.png`;
             this.browserTextures.filled.push(img);
         }
         
