@@ -302,7 +302,7 @@ class Game {
             
             // Score box parameters
             scoreBoxX: 20,
-            scoreBoxY: 150,
+            scoreBoxY: 240,
             scoreBoxScale: 1.0,
             
             // Game over fail screen parameters
