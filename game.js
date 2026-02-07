@@ -144,13 +144,15 @@ class Game {
             this.obstaclePoles.top.push(img);
         }
         
-        // Load balloon textures
+        // Load balloon textures (5 colored helmets)
         this.balloonTextures = [];
-        
-        const helmet = new Image();
-        helmet.onload = () => console.log('Balloon texture (Helmet) loaded');
-        helmet.src = 'assets/Helmet.png';
-        this.balloonTextures.push(helmet);
+        const helmetColors = ['blue', 'green', 'pink', 'red', 'yellow'];
+        helmetColors.forEach(color => {
+            const helmet = new Image();
+            helmet.onload = () => console.log(`Balloon texture (Helmet_${color}) loaded`);
+            helmet.src = `assets/Helmet_${color}.png`;
+            this.balloonTextures.push(helmet);
+        });
         
         // Load projectile ball textures
         this.projectileTextures = [];
@@ -165,10 +167,13 @@ class Game {
         ball2.src = 'assets/Ball2.png';
         this.projectileTextures.push(ball2);
         
-        const projectileHelmet = new Image();
-        projectileHelmet.onload = () => console.log('Projectile helmet loaded');
-        projectileHelmet.src = 'assets/Helmet.png';
-        this.projectileTextures.push(projectileHelmet);
+        // Load 5 colored helmet variants for projectiles
+        helmetColors.forEach(color => {
+            const helmet = new Image();
+            helmet.onload = () => console.log(`Projectile Helmet_${color} loaded`);
+            helmet.src = `assets/Helmet_${color}.png`;
+            this.projectileTextures.push(helmet);
+        });
         
         // Load browser textures for collectibles
         this.browserTextures = {
@@ -340,7 +345,10 @@ class Game {
             projectileSpawnRate: 0.020,
             projectileSize: 150,
             projectileGravity: 0.30,
-            projectileArcRandomness: 0.30
+            projectileArcRandomness: 0.30,
+            
+            // Score popup parameters
+            popupMovementDistance: 80
         };
         
         // Game state
@@ -585,7 +593,7 @@ class Game {
                 // In setup mode, don't start the game
                 // Only S and D keys work here
             } else if (this.state === GAME_STATES.PLAYING) {
-                if (e.code === 'Space') {
+                if (e.code === 'Space' || e.code === 'Enter' || e.code === 'NumpadEnter') {
                     e.preventDefault();
                     this.jump();
                 }
@@ -718,6 +726,9 @@ class Game {
         projectileFolder.addInput(this.params, 'projectileSize', { min: 50, max: 300, step: 10, label: 'Size' });
         projectileFolder.addInput(this.params, 'projectileGravity', { min: 0.1, max: 1.0, step: 0.05, label: 'Gravity' });
         projectileFolder.addInput(this.params, 'projectileArcRandomness', { min: 0, max: 1, step: 0.05, label: 'Arc Randomness' });
+        
+        const popupFolder = this.pane.addFolder({ title: 'Score Popup Animation', expanded: false });
+        popupFolder.addInput(this.params, 'popupMovementDistance', { min: 20, max: 200, step: 5, label: 'Movement Distance' });
         
         const folder6 = this.pane.addFolder({ title: 'Parallax Layers' });
         folder6.addInput(this.params, 'cloudsParallaxSpeed', { min: 0, max: 2, step: 0.05, label: 'Clouds Speed' });
@@ -934,20 +945,26 @@ class Game {
         // Hide score display
         document.getElementById('scoreDisplay').classList.add('hidden');
         
-        // Check if high score and show appropriate screen
-        if (this.isHighScore(this.score)) {
-            // Show success screen (top 10)
-            document.getElementById('gameOverScreenSuccess').classList.remove('hidden');
-            document.getElementById('gameOverScreenFail').classList.add('hidden');
-            document.getElementById('successScore').textContent = this.score;
-            document.getElementById('playerNameInput').value = '';
-            document.getElementById('playerNameInput').focus();
-        } else {
-            // Show fail screen (not in top 10)
-            document.getElementById('gameOverScreenFail').classList.remove('hidden');
-            document.getElementById('gameOverScreenSuccess').classList.add('hidden');
-            document.getElementById('failScore').textContent = this.score;
-        }
+        // Wait 0.5 seconds before showing game over screen
+        setTimeout(() => {
+            // Check if still in game over state (user might have restarted)
+            if (this.state !== GAME_STATES.GAME_OVER) return;
+            
+            // Check if high score and show appropriate screen
+            if (this.isHighScore(this.score)) {
+                // Show success screen (top 10)
+                document.getElementById('gameOverScreenSuccess').classList.remove('hidden');
+                document.getElementById('gameOverScreenFail').classList.add('hidden');
+                document.getElementById('successScore').textContent = this.score;
+                document.getElementById('playerNameInput').value = '';
+                document.getElementById('playerNameInput').focus();
+            } else {
+                // Show fail screen (not in top 10)
+                document.getElementById('gameOverScreenFail').classList.remove('hidden');
+                document.getElementById('gameOverScreenSuccess').classList.add('hidden');
+                document.getElementById('failScore').textContent = this.score;
+            }
+        }, 500); // 500ms = 0.5 seconds
     }
     
     restart() {
@@ -1348,13 +1365,11 @@ class Game {
     spawnPointPopup(x, y, type) {
         this.pointPopups.push({
             x: x,
-            startY: y, // Starting Y position (top of texture)
+            startY: y, // Starting Y position
             y: y,
             type: type, // 'balloon' or 'browser'
             age: 0,
-            maxAge: 60, // 1 second at 60fps
-            scaleInFrames: 6, // Scale animation duration
-            velocityY: -1 // Slight upward movement
+            maxAge: 60 // 1 second at 60fps
         });
     }
     
@@ -1893,12 +1908,10 @@ class Game {
         
         // Update point popups
         this.pointPopups = this.pointPopups.filter(popup => {
-            popup.y += popup.velocityY;
             popup.x -= this.params.gameSpeed; // Move with world
             popup.age++;
-            // Keep popup until it leaves the frame (with buffer)
-            return popup.x > -200 && popup.x < this.canvas.width + 200 &&
-                   popup.y > -200 && popup.y < this.canvas.height + 200;
+            // Keep popup until maxAge reached
+            return popup.age < popup.maxAge;
         });
     }
     
@@ -3023,8 +3036,8 @@ class Game {
                 const imgHeight = texture.naturalHeight;
                 const aspectRatio = imgWidth / imgHeight;
                 
-                // Helmet (textureIndex 2) should be 1.3x larger than balls
-                const sizeMultiplier = projectile.textureIndex === 2 ? 1.3 : 1.0;
+                // Helmets (textureIndex 2-6) should be 1.3x larger than balls (0-1)
+                const sizeMultiplier = projectile.textureIndex >= 2 ? 1.3 : 1.0;
                 
                 let drawWidth, drawHeight;
                 if (aspectRatio >= 1) {
@@ -3244,15 +3257,37 @@ class Game {
                 ? this.pointPopupTextures.balloon 
                 : this.pointPopupTextures.browser;
             
-            // Calculate scale with bounce (0.3 to 1.0 in 6 frames)
+            const progress = popup.age / popup.maxAge; // 0 to 1 over lifetime
+            
+            // Scale animation with overshoot (first 10 frames)
             let scale = 1.0;
-            if (popup.age < popup.scaleInFrames) {
-                const t = popup.age / popup.scaleInFrames; // 0 to 1
-                // Bounce easing: overshoot and settle
-                const bounce = t < 0.5 
-                    ? 4 * t * t * t 
-                    : 1 - Math.pow(-2 * t + 2, 3) / 2;
-                scale = 0.3 + (bounce * 0.7); // 0.3 to 1.0
+            const scaleInFrames = 10;
+            if (popup.age < scaleInFrames) {
+                const t = popup.age / scaleInFrames; // 0 to 1
+                // Elastic overshoot easing
+                const overshoot = 1.2; // How much to overshoot
+                scale = t < 0.5
+                    ? 0.3 + (t * 2) * (t * 2) * ((overshoot + 1) * t * 2 - overshoot)
+                    : 0.3 + (1 - Math.pow(-2 * (t * 2 - 1), 2) * Math.sin((t * 2 - 1) * Math.PI * overshoot) / 2 + 1) * 0.7;
+            }
+            
+            // Upward movement with subtle overshoot
+            let yOffset = 0;
+            if (progress < 0.7) { // Move up in first 70% of lifetime
+                const t = progress / 0.7; // 0 to 1 for first 70%
+                // Ease out with subtle overshoot
+                const eased = 1 - Math.pow(1 - t, 3);
+                const overshootAmount = Math.sin(t * Math.PI) * 0.1; // Subtle bounce
+                yOffset = -(eased + overshootAmount) * this.params.popupMovementDistance;
+            } else {
+                // Hold at max distance
+                yOffset = -this.params.popupMovementDistance;
+            }
+            
+            // Fade out in last 20% of lifetime
+            let alpha = 1.0;
+            if (progress > 0.8) {
+                alpha = 1.0 - ((progress - 0.8) / 0.2);
             }
             
             const baseSize = 100; // Base size for popup
@@ -3260,10 +3295,10 @@ class Game {
             
             if (texture && texture.complete && texture.naturalWidth > 0) {
                 ctx.save();
+                ctx.globalAlpha = alpha;
                 
-                // Popup from top of texture (anchor at top, grow downward)
                 const drawX = popup.x - size / 2;
-                const drawY = popup.startY; // Anchor at starting Y
+                const drawY = popup.startY + yOffset;
                 
                 ctx.drawImage(
                     texture,
@@ -3277,11 +3312,12 @@ class Game {
             } else {
                 // Fallback text if texture not loaded
                 ctx.save();
+                ctx.globalAlpha = alpha;
                 ctx.fillStyle = popup.type === 'balloon' ? '#00FF00' : '#FFD700';
                 ctx.font = `bold ${30 * scale}px Arial`;
                 ctx.textAlign = 'center';
                 ctx.textBaseline = 'top';
-                ctx.fillText(popup.type === 'balloon' ? '+20' : '+100', popup.x, popup.startY);
+                ctx.fillText(popup.type === 'balloon' ? '+20' : '+100', popup.x, popup.startY + yOffset);
                 ctx.restore();
             }
         });
