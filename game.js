@@ -182,13 +182,13 @@ class Game {
         };
         
         this.browserTextures.empty.onload = () => console.log('Empty browser loaded');
-        this.browserTextures.empty.src = 'assets/Aria Game - Websites (2)/Empty Browser.png';
+        this.browserTextures.empty.src = 'assets/Aria Game - Websites/Empty Browser.png';
         
         // Load filled browser variations (no shadows version)
-        for (let i = 1; i <= 6; i++) {
+        for (let i = 1; i <= 5; i++) {
             const img = new Image();
-            img.onload = () => console.log(`Browser_${i} loaded`);
-            img.src = `assets/Aria Game - Websites (2)/Browser_${i}.png`;
+            img.onload = () => console.log(`Browser-${i} loaded`);
+            img.src = `assets/Aria Game - Websites/Browser-${i}.png`;
             this.browserTextures.filled.push(img);
         }
         
