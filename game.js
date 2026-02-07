@@ -269,7 +269,7 @@ class Game {
             difficultyRate: 2.0, // How fast difficulty increases (lower = slower)
             baseGameSpeed: 9, // Store base game speed for resetting
             poleWidthScale: 0.9,
-            showPoleDistance: true,
+            showPoleDistance: false,
             obstacleOffset: 800,
             browserFrequency: 0.008,
             browserSize: 500,
@@ -283,7 +283,7 @@ class Game {
             balloonAirResistance: 0.02,
             showPhysicsDebug: false,
             showBrowserCollision: false,
-            showPoleCollision: true, // Show pole collision boxes
+            showPoleCollision: false, // Show pole collision boxes
             browserCollisionSize: 0.95,
             distanceScoreRate: 0.1,
             playerSize: 60,
