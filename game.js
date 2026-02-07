@@ -147,15 +147,23 @@ class Game {
         // Load balloon textures
         this.balloonTextures = [];
         
+        const helmet = new Image();
+        helmet.onload = () => console.log('Balloon texture (Helmet) loaded');
+        helmet.src = 'assets/Helmet.png';
+        this.balloonTextures.push(helmet);
+        
+        // Load projectile ball textures
+        this.projectileTextures = [];
+        
         const ball1 = new Image();
-        ball1.onload = () => console.log('Balloon texture 1 loaded');
+        ball1.onload = () => console.log('Projectile ball 1 loaded');
         ball1.src = 'assets/ball1.png';
-        this.balloonTextures.push(ball1);
+        this.projectileTextures.push(ball1);
         
         const ball2 = new Image();
-        ball2.onload = () => console.log('Balloon texture 2 loaded');
+        ball2.onload = () => console.log('Projectile ball 2 loaded');
         ball2.src = 'assets/Ball2.png';
-        this.balloonTextures.push(ball2);
+        this.projectileTextures.push(ball2);
         
         // Load browser textures for collectibles
         this.browserTextures = {
@@ -320,7 +328,14 @@ class Game {
             countdownGradientX: -14,
             countdownGradientY: 0,
             countdownGradientStartPoint: 0.50,
-            countdownGradientEndPoint: 1.00
+            countdownGradientEndPoint: 1.00,
+            
+            // Projectile ball parameters
+            projectileSpeed: 8.0,
+            projectileSpawnRate: 0.01,
+            projectileSize: 120,
+            projectileGravity: 0.3,
+            projectileArcRandomness: 0.3
         };
         
         // Game state
@@ -360,6 +375,7 @@ class Game {
         this.obstacles = [];
         this.browsers = [];
         this.balloons = [];
+        this.projectiles = []; // Flying balls with catapult trajectory
         
         // Physics engine for balloons
         this.initPhysics();
@@ -691,6 +707,13 @@ class Game {
         countdownFolder.addInput(this.params, 'countdownGradientStartPoint', { min: 0.0, max: 1.0, step: 0.01, label: 'Gradient Start' });
         countdownFolder.addInput(this.params, 'countdownGradientEndPoint', { min: 0.0, max: 1.0, step: 0.01, label: 'Gradient End' });
         
+        const projectileFolder = this.pane.addFolder({ title: 'Projectile Balls', expanded: true });
+        projectileFolder.addInput(this.params, 'projectileSpeed', { min: 1, max: 20, step: 0.5, label: 'Speed' });
+        projectileFolder.addInput(this.params, 'projectileSpawnRate', { min: 0, max: 0.05, step: 0.001, label: 'Spawn Rate' });
+        projectileFolder.addInput(this.params, 'projectileSize', { min: 50, max: 300, step: 10, label: 'Size' });
+        projectileFolder.addInput(this.params, 'projectileGravity', { min: 0.1, max: 1.0, step: 0.05, label: 'Gravity' });
+        projectileFolder.addInput(this.params, 'projectileArcRandomness', { min: 0, max: 1, step: 0.05, label: 'Arc Randomness' });
+        
         const folder6 = this.pane.addFolder({ title: 'Parallax Layers' });
         folder6.addInput(this.params, 'cloudsParallaxSpeed', { min: 0, max: 2, step: 0.05, label: 'Clouds Speed' });
         folder6.addInput(this.params, 'landscapeParallaxSpeed', { min: 0, max: 2, step: 0.05, label: 'Landscape Speed' });
@@ -884,6 +907,7 @@ class Game {
             Matter.World.remove(this.world, balloon.body);
         });
         this.balloons = [];
+        this.projectiles = [];
         
         // Clear point popups
         this.pointPopups = [];
@@ -955,6 +979,7 @@ class Game {
         
         // Clear all balloons
         this.balloons = [];
+        this.projectiles = [];
         
         // Clear point popups
         this.pointPopups = [];
@@ -1282,6 +1307,36 @@ class Game {
         console.log(`Balloon spawned! Total balloons: ${this.balloons.length}`);
     }
     
+    spawnProjectile() {
+        // Spawn from bottom right of screen
+        const startX = this.canvas.width + 100;
+        const startY = this.canvas.height - 100 + (Math.random() - 0.5) * 200; // Bottom area with randomness
+        
+        // Calculate trajectory to reach highest point at center of screen
+        const targetX = this.canvas.width / 2 + (Math.random() - 0.5) * 500 * this.params.projectileArcRandomness;
+        const targetY = this.canvas.height / 3 + (Math.random() - 0.5) * 300 * this.params.projectileArcRandomness;
+        
+        // Calculate initial velocity
+        const velocityX = -this.params.projectileSpeed * (1 + (Math.random() - 0.5) * 0.3);
+        const velocityY = -this.params.projectileSpeed * 1.5 * (1 + (Math.random() - 0.5) * 0.3);
+        
+        // Randomly select ball texture (0 or 1)
+        const textureIndex = Math.floor(Math.random() * this.projectileTextures.length);
+        
+        this.projectiles.push({
+            x: startX,
+            y: startY,
+            velocityX: velocityX,
+            velocityY: velocityY,
+            radius: this.params.projectileSize / 2,
+            rotation: 0,
+            rotationSpeed: (Math.random() - 0.5) * 0.2,
+            textureIndex: textureIndex,
+            canCollide: false, // Only collides when hit by character
+            age: 0
+        });
+    }
+    
     spawnPointPopup(x, y, type) {
         this.pointPopups.push({
             x: x,
@@ -1451,6 +1506,95 @@ class Game {
         if (Math.random() < this.params.balloonFrequency) {
             this.spawnBalloon();
         }
+        
+        // Spawn projectiles
+        if (Math.random() < this.params.projectileSpawnRate) {
+            this.spawnProjectile();
+        }
+        
+        // Update projectiles
+        this.projectiles = this.projectiles.filter(projectile => {
+            // Apply gravity
+            projectile.velocityY += this.params.projectileGravity;
+            
+            // Update position
+            projectile.x += projectile.velocityX;
+            projectile.y += projectile.velocityY;
+            
+            // Update rotation
+            projectile.rotation += projectile.rotationSpeed;
+            
+            // Check collision with character if character is sweeping
+            if (this.characterAnimation.current === 'sweep' && !projectile.canCollide) {
+                const dx = projectile.x - this.player.x;
+                const dy = projectile.y - this.player.y;
+                const distance = Math.sqrt(dx * dx + dy * dy);
+                const collisionDist = projectile.radius + this.params.playerSize / 2;
+                
+                if (distance < collisionDist) {
+                    // Character hit the projectile - now it can collide with other objects
+                    projectile.canCollide = true;
+                    // Adjust velocity based on hit direction
+                    projectile.velocityX *= 1.5;
+                    projectile.velocityY = -Math.abs(projectile.velocityY) * 0.5; // Bounce up slightly
+                    console.log('🎯 Projectile activated by player hit!');
+                }
+            }
+            
+            // If projectile can collide, check for hits with other entities
+            if (projectile.canCollide) {
+                // Check collision with balloons
+                this.balloons = this.balloons.filter(balloon => {
+                    const dx = projectile.x - balloon.body.position.x;
+                    const dy = projectile.y - balloon.body.position.y;
+                    const distance = Math.sqrt(dx * dx + dy * dy);
+                    
+                    if (distance < projectile.radius + balloon.radius) {
+                        // Apply force to balloon
+                        const angle = Math.atan2(dy, dx);
+                        Matter.Body.applyForce(balloon.body, balloon.body.position, {
+                            x: -Math.cos(angle) * 0.01,
+                            y: -Math.sin(angle) * 0.01
+                        });
+                        
+                        // Award points if not already awarded
+                        if (!balloon.pointsAwarded) {
+                            this.score += 20;
+                            balloon.pointsAwarded = true;
+                            this.spawnPointPopup(balloon.body.position.x, balloon.body.position.y - balloon.radius, 'balloon');
+                        }
+                        
+                        // Remove balloon
+                        Matter.World.remove(this.world, balloon.body);
+                        console.log('💥 Projectile hit balloon!');
+                        return false;
+                    }
+                    return true;
+                });
+                
+                // Check collision with browsers
+                this.browsers = this.browsers.filter(browser => {
+                    const dx = projectile.x - browser.baseX;
+                    const dy = projectile.y - browser.baseY;
+                    const distance = Math.sqrt(dx * dx + dy * dy);
+                    const browserRadius = browser.size / 2 * this.params.browserCollisionSize;
+                    
+                    if (distance < projectile.radius + browserRadius) {
+                        // Award points
+                        this.score += 100;
+                        this.spawnPointPopup(browser.baseX, browser.baseY - browser.size / 2, 'browser');
+                        console.log('💥 Projectile hit browser! +100 points');
+                        return false;
+                    }
+                    return true;
+                });
+            }
+            
+            projectile.age++;
+            
+            // Remove if off screen or too old
+            return projectile.x > -200 && projectile.y < this.canvas.height + 200 && projectile.age < 600;
+        });
         
         // Update obstacles
         this.obstacles = this.obstacles.filter(obstacle => {
@@ -1958,6 +2102,9 @@ class Game {
             
             // Draw balloons (background layer)
             this.drawBalloons();
+            
+            // Draw projectiles
+            this.drawProjectiles();
             
             // Draw browsers (instead of coins)
             this.drawBrowsers();
@@ -2834,6 +2981,60 @@ class Game {
                 ctx.fillStyle = 'rgba(255, 255, 0, 0.9)';
                 ctx.strokeText(obstacle.type.toUpperCase(), textX, displayY + 25);
                 ctx.fillText(obstacle.type.toUpperCase(), textX, displayY + 25);
+                ctx.restore();
+            }
+        });
+    }
+    
+    drawProjectiles() {
+        const ctx = this.ctx;
+        
+        this.projectiles.forEach(projectile => {
+            const texture = this.projectileTextures[projectile.textureIndex];
+            
+            if (texture && texture.complete && texture.naturalWidth > 0) {
+                ctx.save();
+                ctx.translate(projectile.x, projectile.y);
+                ctx.rotate(projectile.rotation);
+                
+                // Calculate size based on radius while maintaining aspect ratio
+                const imgWidth = texture.naturalWidth;
+                const imgHeight = texture.naturalHeight;
+                const aspectRatio = imgWidth / imgHeight;
+                
+                let drawWidth, drawHeight;
+                if (aspectRatio >= 1) {
+                    drawWidth = projectile.radius * 2;
+                    drawHeight = drawWidth / aspectRatio;
+                } else {
+                    drawHeight = projectile.radius * 2;
+                    drawWidth = drawHeight * aspectRatio;
+                }
+                
+                // Add glow effect if can collide
+                if (projectile.canCollide) {
+                    ctx.shadowColor = 'rgba(255, 100, 0, 0.8)';
+                    ctx.shadowBlur = 20;
+                }
+                
+                ctx.drawImage(
+                    texture,
+                    -drawWidth / 2, -drawHeight / 2,
+                    drawWidth, drawHeight
+                );
+                
+                ctx.restore();
+            } else {
+                // Fallback: draw colored circle
+                ctx.save();
+                ctx.translate(projectile.x, projectile.y);
+                ctx.rotate(projectile.rotation);
+                
+                ctx.fillStyle = projectile.canCollide ? '#ff6600' : '#ffcc00';
+                ctx.beginPath();
+                ctx.arc(0, 0, projectile.radius, 0, Math.PI * 2);
+                ctx.fill();
+                
                 ctx.restore();
             }
         });
