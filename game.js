@@ -708,7 +708,7 @@ class Game {
         countdownFolder.addInput(this.params, 'countdownGradientEndPoint', { min: 0.0, max: 1.0, step: 0.01, label: 'Gradient End' });
         
         const projectileFolder = this.pane.addFolder({ title: 'Projectile Balls', expanded: true });
-        projectileFolder.addInput(this.params, 'projectileSpeed', { min: 1, max: 20, step: 0.5, label: 'Speed' });
+        projectileFolder.addInput(this.params, 'projectileSpeed', { min: 1, max: 50, step: 0.5, label: 'Speed' });
         projectileFolder.addInput(this.params, 'projectileSpawnRate', { min: 0, max: 0.05, step: 0.001, label: 'Spawn Rate' });
         projectileFolder.addInput(this.params, 'projectileSize', { min: 50, max: 300, step: 10, label: 'Size' });
         projectileFolder.addInput(this.params, 'projectileGravity', { min: 0.1, max: 1.0, step: 0.05, label: 'Gravity' });
@@ -721,6 +721,9 @@ class Game {
         const folder5 = this.pane.addFolder({ title: 'Trail Effect', expanded: false });
         folder5.addInput(this.params, 'trailEnabled', { label: 'Enable Trail' });
         folder5.addInput(this.params, 'trailLength', { min: 5, max: 50, step: 1, label: 'Trail Length' });
+        folder5.addInput(this.params, 'trailStartColor', { label: 'Start Color', picker: 'inline' });
+        folder5.addInput(this.params, 'trailMiddleColor', { label: 'Middle Color', picker: 'inline' });
+        folder5.addInput(this.params, 'trailEndColor', { label: 'End Color', picker: 'inline' });
         
         const folder7 = this.pane.addFolder({ title: 'Opening Screen UI', expanded: false });
         folder7.addInput(this.params, 'showReferenceImage', { label: 'Show Reference Image' }).on('change', () => this.updateLeaderboardStyle());
@@ -1293,8 +1296,8 @@ class Game {
         
         Matter.World.add(this.world, body);
         
-        // Randomly select balloon texture (0 or 1)
-        const textureIndex = Math.floor(Math.random() * 2);
+        // Use helmet texture (only one texture now)
+        const textureIndex = 0;
         
         this.balloons.push({
             body,
@@ -1524,20 +1527,23 @@ class Game {
             // Update rotation
             projectile.rotation += projectile.rotationSpeed;
             
-            // Check collision with character if character is sweeping
-            if (this.characterAnimation.current === 'sweep' && !projectile.canCollide) {
+            // Check collision with character (works during sweep or any contact)
+            if (!projectile.canCollide) {
                 const dx = projectile.x - this.player.x;
                 const dy = projectile.y - this.player.y;
                 const distance = Math.sqrt(dx * dx + dy * dy);
                 const collisionDist = projectile.radius + this.params.playerSize / 2;
                 
                 if (distance < collisionDist) {
-                    // Character hit the projectile - now it can collide with other objects
-                    projectile.canCollide = true;
-                    // Adjust velocity based on hit direction
-                    projectile.velocityX *= 1.5;
-                    projectile.velocityY = -Math.abs(projectile.velocityY) * 0.5; // Bounce up slightly
-                    console.log('🎯 Projectile activated by player hit!');
+                    // Only activate if character is sweeping
+                    if (this.characterAnimation.current === 'sweep') {
+                        // Character hit the projectile - now it can collide with other objects
+                        projectile.canCollide = true;
+                        // Adjust velocity based on hit direction
+                        projectile.velocityX *= 1.5;
+                        projectile.velocityY = -Math.abs(projectile.velocityY) * 0.5; // Bounce up slightly
+                        console.log('🎯 Projectile activated by player hit!');
+                    }
                 }
             }
             
@@ -2371,8 +2377,8 @@ class Game {
         const browserStartX = rightX;
         const browserY = topY + 200;
         
-        if (this.browserTextures.length > 0) {
-            const browser = this.browserTextures[0];
+        if (this.browserTextures.filled && this.browserTextures.filled.length > 0) {
+            const browser = this.browserTextures.filled[0];
             if (browser && browser.complete && browser.naturalWidth > 0) {
                 const scale = this.params.browserSize / browser.naturalHeight;
                 const width = browser.naturalWidth * scale;
@@ -2389,7 +2395,7 @@ class Game {
                 ctx.restore();
                 
                 // Collision frame if enabled
-                if (this.params.showCollisionFrame) {
+                if (this.params.showBrowserCollision) {
                     const collisionSize = Math.min(width, height) * this.params.browserCollisionSize;
                     ctx.save();
                     ctx.strokeStyle = '#00FF00';
