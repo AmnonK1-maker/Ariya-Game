@@ -165,6 +165,11 @@ class Game {
         ball2.src = 'assets/Ball2.png';
         this.projectileTextures.push(ball2);
         
+        const projectileHelmet = new Image();
+        projectileHelmet.onload = () => console.log('Projectile helmet loaded');
+        projectileHelmet.src = 'assets/Helmet.png';
+        this.projectileTextures.push(projectileHelmet);
+        
         // Load browser textures for collectibles
         this.browserTextures = {
             empty: new Image(),
@@ -1546,10 +1551,14 @@ class Game {
                     projectile.velocityX *= 1.5;
                     projectile.velocityY = -Math.abs(projectile.velocityY) * 0.5; // Bounce up slightly
                     
+                    // Award points for hitting the ball
+                    this.score += 20;
+                    this.spawnPointPopup(projectile.x, projectile.y - projectile.radius, 'balloon');
+                    
                     // Play sweep animation on hit
                     this.playCharacterAnimation('sweep');
                     
-                    console.log('🎯 PROJECTILE ACTIVATED! Player hit at distance:', distance.toFixed(1));
+                    console.log('🎯 PROJECTILE ACTIVATED! Player hit at distance:', distance.toFixed(1), '+20 points!');
                 }
             }
             
