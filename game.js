@@ -277,7 +277,7 @@ class Game {
             showPoleDistance: false,
             obstacleOffset: 800,
             browserFrequency: 0.008,
-            browserSize: 500,
+            browserSize: 200,
             balloonFrequency: 0.02,
             balloonSize: 80,
             balloonWindX: -0.05,
@@ -3253,30 +3253,15 @@ class Game {
             
             const progress = popup.age / popup.maxAge; // 0 to 1 over lifetime
             
-            // Scale animation with overshoot (first 10 frames)
+            // Simple fade in (first 10 frames)
             let scale = 1.0;
-            const scaleInFrames = 10;
-            if (popup.age < scaleInFrames) {
-                const t = popup.age / scaleInFrames; // 0 to 1
-                // Elastic overshoot easing
-                const overshoot = 1.2; // How much to overshoot
-                scale = t < 0.5
-                    ? 0.3 + (t * 2) * (t * 2) * ((overshoot + 1) * t * 2 - overshoot)
-                    : 0.3 + (1 - Math.pow(-2 * (t * 2 - 1), 2) * Math.sin((t * 2 - 1) * Math.PI * overshoot) / 2 + 1) * 0.7;
+            const fadeInFrames = 10;
+            if (popup.age < fadeInFrames) {
+                scale = 0.3 + (popup.age / fadeInFrames) * 0.7; // 0.3 to 1.0
             }
             
-            // Upward movement with subtle overshoot
-            let yOffset = 0;
-            if (progress < 0.7) { // Move up in first 70% of lifetime
-                const t = progress / 0.7; // 0 to 1 for first 70%
-                // Ease out with subtle overshoot
-                const eased = 1 - Math.pow(1 - t, 3);
-                const overshootAmount = Math.sin(t * Math.PI) * 0.1; // Subtle bounce
-                yOffset = -(eased + overshootAmount) * this.params.popupMovementDistance;
-            } else {
-                // Hold at max distance
-                yOffset = -this.params.popupMovementDistance;
-            }
+            // Simple upward movement
+            const yOffset = -progress * this.params.popupMovementDistance;
             
             // Fade out in last 20% of lifetime
             let alpha = 1.0;
@@ -3316,6 +3301,7 @@ class Game {
             }
         });
     }
+
     
     // Easing function for elastic/spring effect with multiple overshoots
     easeOutElastic(t, damping, oscillations, amplitude) {
