@@ -40,6 +40,7 @@ const GAME_STATES = {
     OPENING: 'opening',
     SETUP: 'setup',
     COUNTDOWN: 'countdown',
+    COUNTDOWN_SETUP: 'countdown_setup',
     PLAYING: 'playing',
     GAME_OVER: 'gameover',
     GAME_OVER_FAIL_SETUP: 'gameover_fail_setup',
@@ -312,7 +313,14 @@ class Game {
             // Game over success screen parameters
             gameoverSuccessScale: 1.0,
             showGameOverSuccessReference: false,
-            gameoverSuccessReferenceOpacity: 0.5
+            gameoverSuccessReferenceOpacity: 0.5,
+            
+            // Countdown gradient circle parameters
+            countdownGradientScale: 0.82,
+            countdownGradientX: -14,
+            countdownGradientY: 0,
+            countdownGradientStartPoint: 0.50,
+            countdownGradientEndPoint: 1.00
         };
         
         // Game state
@@ -408,6 +416,7 @@ class Game {
         if (refOverlay && refOverlayImg) {
             // Switch reference image based on game state
             if (this.state === GAME_STATES.PLAYING || this.state === GAME_STATES.COUNTDOWN || 
+                this.state === GAME_STATES.COUNTDOWN_SETUP ||
                 this.state === GAME_STATES.DESIGN_MODE ||
                 (this.state === GAME_STATES.SETUP && this.previousGameState === GAME_STATES.PLAYING)) {
                 // Use gameplay reference
@@ -512,6 +521,12 @@ class Game {
                 } else if (this.state === GAME_STATES.GAME_OVER_SUCCESS_SETUP) {
                     this.state = GAME_STATES.GAME_OVER;
                     console.log('✓ Returned to GAME OVER screen');
+                } else if (this.state === GAME_STATES.COUNTDOWN) {
+                    this.state = GAME_STATES.COUNTDOWN_SETUP;
+                    console.log('🔧 COUNTDOWN SETUP MODE activated - Press S to exit, D for debug panel');
+                } else if (this.state === GAME_STATES.COUNTDOWN_SETUP) {
+                    this.state = GAME_STATES.COUNTDOWN;
+                    console.log('✓ Returned to COUNTDOWN');
                 }
                 // Update reference image when switching states
                 this.updateLeaderboardStyle();
@@ -668,6 +683,13 @@ class Game {
         entryFolder.addInput(this, 'overshootAmplitude', { min: 0.05, max: 1.0, step: 0.05, label: 'Overshoot Amplitude' });
         entryFolder.addInput(this, 'overshootDamping', { min: 5, max: 20, step: 0.5, label: 'Overshoot Damping' });
         entryFolder.addInput(this, 'overshootOscillations', { min: 0.5, max: 4, step: 0.1, label: 'Overshoot Frequency' });
+        
+        const countdownFolder = this.pane.addFolder({ title: 'Countdown Gradient Circle', expanded: false });
+        countdownFolder.addInput(this.params, 'countdownGradientScale', { min: 0.1, max: 3.0, step: 0.01, label: 'Scale' });
+        countdownFolder.addInput(this.params, 'countdownGradientX', { min: -2000, max: 2000, step: 1, label: 'X Position' });
+        countdownFolder.addInput(this.params, 'countdownGradientY', { min: -2000, max: 2000, step: 1, label: 'Y Position' });
+        countdownFolder.addInput(this.params, 'countdownGradientStartPoint', { min: 0.0, max: 1.0, step: 0.01, label: 'Gradient Start' });
+        countdownFolder.addInput(this.params, 'countdownGradientEndPoint', { min: 0.0, max: 1.0, step: 0.01, label: 'Gradient End' });
         
         const folder6 = this.pane.addFolder({ title: 'Parallax Layers' });
         folder6.addInput(this.params, 'cloudsParallaxSpeed', { min: 0, max: 2, step: 0.05, label: 'Clouds Speed' });
@@ -1312,6 +1334,9 @@ class Game {
             return;
         }
         
+        // Countdown setup mode - don't progress the countdown, just pause
+        if (this.state === GAME_STATES.COUNTDOWN_SETUP) return;
+        
         // Don't update game logic in design mode
         if (this.state === GAME_STATES.DESIGN_MODE) return;
         
@@ -1907,6 +1932,7 @@ class Game {
             // Draw tilable landscape layer on top (like in gameplay)
             this.drawLandscapeParallaxLayer();
         } else if ((this.state === GAME_STATES.PLAYING || this.state === GAME_STATES.COUNTDOWN || 
+                    this.state === GAME_STATES.COUNTDOWN_SETUP ||
                     this.state === GAME_STATES.GAME_OVER || 
                     this.state === GAME_STATES.GAME_OVER_FAIL_SETUP || 
                     this.state === GAME_STATES.GAME_OVER_SUCCESS_SETUP) && 
@@ -1968,7 +1994,7 @@ class Game {
                 ctx.fillText('🔧 SETUP MODE - Press S to exit', this.canvas.width / 2, 80);
             ctx.restore();
             }
-        } else if (this.state === GAME_STATES.COUNTDOWN) {
+        } else if (this.state === GAME_STATES.COUNTDOWN || this.state === GAME_STATES.COUNTDOWN_SETUP) {
             // Draw countdown screen with fade-in effects
             
             // Draw parallax layers with fade-in (only when countdown = 1)
@@ -1985,6 +2011,9 @@ class Game {
             
             const centerX = this.canvas.width / 2;
             const centerY = this.canvas.height / 2;
+            
+            // Draw rotating gradient circle behind countdown
+            this.drawCountdownGradient(ctx, centerX, centerY);
             
             // Get the appropriate countdown image
             const countdownImg = this.countdownImages[this.countdownValue];
@@ -2048,6 +2077,18 @@ class Game {
                 // Restore original Y position
                 this.player.y = originalY;
                 
+                ctx.restore();
+            }
+            
+            // Draw setup mode indicator for countdown setup
+            if (this.state === GAME_STATES.COUNTDOWN_SETUP) {
+                ctx.save();
+                ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
+                ctx.fillRect(0, 0, this.canvas.width, 100);
+                ctx.fillStyle = '#FFFFFF';
+                ctx.font = 'bold 40px Arial';
+                ctx.textAlign = 'center';
+                ctx.fillText('🔧 COUNTDOWN SETUP MODE - Press S to exit, D for Tweakpane', this.canvas.width / 2, 60);
                 ctx.restore();
             }
         } else if (this.state === GAME_STATES.DESIGN_MODE) {
@@ -2393,6 +2434,55 @@ class Game {
                 console.warn('❌ SUCCESS reference image not ready');
             }
         }
+    }
+    
+    drawCountdownGradient(ctx, centerX, centerY) {
+        // Only draw during countdown values 3, 2, 1 (not during 0 when character is entering)
+        if (this.countdownValue <= 0) return;
+        
+        // Calculate rotation based on countdown progress
+        // Total countdown is 3 seconds (countdownValue 3, 2, 1)
+        // countdownFrame counts up, countdownFramesPerNumber = 60 frames per number
+        const totalFrames = this.countdownFramesPerNumber * 3; // 180 frames (3 seconds at 60fps)
+        const currentFrame = (3 - this.countdownValue) * this.countdownFramesPerNumber + this.countdownFrame;
+        const rotationProgress = currentFrame / totalFrames; // 0 to 1
+        const rotation = rotationProgress * Math.PI * 2; // 0 to 2π (full rotation)
+        
+        ctx.save();
+        
+        // Move to center position (with adjustable offset)
+        const posX = centerX + this.params.countdownGradientX;
+        const posY = centerY + this.params.countdownGradientY;
+        
+        // Base radius for 1200px diameter circle
+        const baseRadius = 600;
+        const radius = baseRadius * this.params.countdownGradientScale;
+        
+        // Apply rotation to canvas
+        ctx.translate(posX, posY);
+        ctx.rotate(rotation);
+        
+        // Create linear gradient
+        // Gradient line goes from one side of the circle to the other
+        const gradientStartX = -radius * this.params.countdownGradientStartPoint;
+        const gradientEndX = radius * this.params.countdownGradientEndPoint;
+        
+        const gradient = ctx.createLinearGradient(
+            gradientStartX, 0,
+            gradientEndX, 0
+        );
+        
+        // DDFFA5 at 80% opacity to white at 0% opacity
+        gradient.addColorStop(0, 'rgba(221, 255, 165, 0.8)');
+        gradient.addColorStop(1, 'rgba(255, 255, 255, 0.0)');
+        
+        // Draw the circle with linear gradient
+        ctx.fillStyle = gradient;
+        ctx.beginPath();
+        ctx.arc(0, 0, radius, 0, Math.PI * 2);
+        ctx.fill();
+        
+        ctx.restore();
     }
     
     drawCloudsParallaxLayer() {
