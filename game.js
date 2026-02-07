@@ -3023,12 +3023,15 @@ class Game {
                 const imgHeight = texture.naturalHeight;
                 const aspectRatio = imgWidth / imgHeight;
                 
+                // Helmet (textureIndex 2) should be 1.3x larger than balls
+                const sizeMultiplier = projectile.textureIndex === 2 ? 1.3 : 1.0;
+                
                 let drawWidth, drawHeight;
                 if (aspectRatio >= 1) {
-                    drawWidth = projectile.radius * 2;
+                    drawWidth = projectile.radius * 2 * sizeMultiplier;
                     drawHeight = drawWidth / aspectRatio;
                 } else {
-                    drawHeight = projectile.radius * 2;
+                    drawHeight = projectile.radius * 2 * sizeMultiplier;
                     drawWidth = drawHeight * aspectRatio;
                 }
                 
